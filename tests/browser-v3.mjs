@@ -141,7 +141,7 @@ group('Entry point', async (p) => {
   assert.ok(['', '#/'].includes(new URL(p.url()).hash))
   assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1)
   assert.match(await flat(p.getByRole('heading', { level: 1 })), /morning brief/i)
-  assert.match(await text(p, 'synthetic-badge'), /synthetic demo/i)
+  assert.match(await text(p, 'synthetic-badge'), /V3 · Fictional data/)
   assert.equal(await p.getByRole('dialog').count(), 0)
   assert.equal(await id(p, 'tour-card').count(), 0)
 })
@@ -1014,7 +1014,7 @@ group(
     const match = async (route, heading) => {
       await p.waitForURL(offline + '#/' + route)
       await p.getByRole('heading', { level: 1, name: heading, exact: true }).waitFor()
-      await p.waitForFunction((title) => document.title === title, heading + ' | UA Signal Hub')
+      await p.waitForFunction((title) => document.title === title, heading + ' | UA Signal Hub V3')
     }
     for (const [route, heading] of [
       ['explore', 'Explore'],

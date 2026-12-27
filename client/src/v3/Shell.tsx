@@ -83,9 +83,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <span
             className="v3-badge"
             data-testid="synthetic-badge"
-            title="Fictional data. Nothing is connected or sent."
+            title="Version 3. Fictional data only. Nothing is connected or sent."
           >
-            Synthetic demo
+            V3 · Fictional data
           </span>
         </div>
       </aside>

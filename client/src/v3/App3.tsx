@@ -287,7 +287,7 @@ export function App3({ store }: { store: Store3 }) {
           : path.startsWith('/v2')
             ? 'Rule workbench'
             : 'Morning brief'
-    document.title = name + ' | UA Signal Hub'
+    document.title = name + ' | UA Signal Hub V3'
   }, [path])
 
   return (

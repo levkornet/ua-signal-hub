@@ -15,6 +15,7 @@
     "test:browser": "node tests/browser-v3.mjs",
     "test:density": "node tests/density.mjs",
     "test:browser:v2": "node tests/browser.mjs",
+    "test:live": "node tests/smoke-live.mjs",
     "fixtures": "tsx script/fixtures.ts",
     "format": "prettier --write shared client/src/state client/src/views client/src/v3 client/src/components/*.tsx client/src/App.tsx client/src/main.tsx client/src/*.css tests script"
   },

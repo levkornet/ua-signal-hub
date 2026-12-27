@@ -8,7 +8,7 @@ export interface V3 {
   /** Recomputed from settings on every change. Never cached across what-ifs. */
   model: BriefModel
   settings: Settings
-  /** Sports -> Spain/Sports, Gaming -> All/Gaming, others -> All/All, unless market or product was changed by hand this session. */
+  /** Changes only the role; market and product stay. Exception: Gaming with product Sports sets product Gaming, Sports with product Gaming sets product Sports. */
   setLens: (lens: Lens) => void
   setMarket: (market: 'All' | Market) => void
   setProduct: (product: 'All' | Product) => void

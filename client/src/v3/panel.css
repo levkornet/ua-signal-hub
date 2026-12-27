@@ -177,6 +177,9 @@
 .dp-change {
   text-align: right;
 }
+.dp-standalone {
+  grid-column: span 2;
+}
 .dp-stance {
   font-size: 12px;
   text-transform: capitalize;
@@ -453,6 +456,9 @@
   }
   .dp-reading {
     grid-area: reading;
+  }
+  .dp-standalone {
+    grid-area: 1 / 2 / 3 / 3;
   }
   .dp-change {
     grid-area: change;

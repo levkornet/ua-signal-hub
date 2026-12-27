@@ -26,6 +26,8 @@
 //             always rendered (data-testid="panel-close" unless closeTestid is given). Elements marked
 //             data-sheet-companion (e.g. the guided replay card) join the focus trap, and Escape pressed inside
 //             them is left to them.
+// ConfirmDialog <ConfirmDialog open title body confirmLabel confirmTestid cancelTestid onResult(ok) />  in-page
+//             alertdialog; focus starts on Cancel, Tab is trapped, Escape cancels, focus returns to the opener.
 // Toast       <Toast message />  short visual toast (data-testid="toast"); the live region lives in App3.
 // Formatting  euro(n), num(n), pct(n), signed(n, unit)  null -> 'N/A'.
 import { AlertTriangle, CheckCircle2, Circle, Info, X } from 'lucide-react'
@@ -476,6 +478,89 @@ export function Sheet({
         </div>
         <div className="u-sheet-body">{children}</div>
         {footer ? <div className="u-sheet-foot">{footer}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+/** Small in-page confirmation (role=alertdialog). Never uses window.confirm, which sandboxed frames can block. */
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel,
+  cancelLabel = 'Cancel',
+  confirmTestid,
+  cancelTestid,
+  onResult,
+}: {
+  open: boolean
+  title: string
+  body: string
+  confirmLabel: string
+  cancelLabel?: string
+  confirmTestid?: string
+  cancelTestid?: string
+  onResult: (ok: boolean) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const result = useRef(onResult)
+  result.current = onResult
+  const titleId = useId()
+  const bodyId = useId()
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement as HTMLElement | null
+    const node = ref.current
+    node?.querySelector<HTMLElement>('[data-cancel]')?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        result.current(false)
+        return
+      }
+      if (e.key !== 'Tab' || !node) return
+      const items = [...node.querySelectorAll<HTMLElement>(focusable)]
+      if (!items.length) return
+      const at = items.indexOf(document.activeElement as HTMLElement)
+      e.preventDefault()
+      const n = items.length
+      items[at < 0 ? 0 : (at + (e.shiftKey ? n - 1 : 1)) % n].focus()
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      if (opener && document.contains(opener)) opener.focus()
+    }
+  }, [open])
+  if (!open) return null
+  return (
+    <div className="v3 u-confirm-root">
+      <div className="u-sheet-scrim" aria-hidden onClick={() => onResult(false)} />
+      <div
+        ref={ref}
+        className="u-confirm"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
+      >
+        <h2 id={titleId}>{title}</h2>
+        <p id={bodyId}>{body}</p>
+        <div className="u-confirm-actions">
+          <Button variant="secondary" data-cancel data-testid={cancelTestid} onClick={() => onResult(false)}>
+            {cancelLabel}
+          </Button>
+          <Button
+            variant="primary"
+            className="u-btn-danger"
+            data-testid={confirmTestid}
+            onClick={() => onResult(true)}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
       </div>
     </div>
   )

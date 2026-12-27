@@ -274,11 +274,14 @@ group('What-if: cost change preserves saved record', async (p) => {
   await id(panel(p), 'whatif-banner').waitFor()
   assert.match(await text(p, 'panel-impact'), /€50\b/)
   await close(p)
+  await id(p, 'brief-modified').waitFor()
+  assert.deepEqual(await values(p), ['€50', '80', '€4,000'])
   assert.deepEqual(await savedRecords(), saved)
   await tab(p, 'scenarios')
   await click(p, 'reset-whatifs')
   await click(p, 'nav-brief')
   assert.deepEqual(await values(p), ['€60', '80', '€4,800'])
+  assert.equal(await id(p, 'brief-modified').count(), 0)
   await open(p)
   assert.equal(await text(p, 'panel-impact'), original)
 })
@@ -297,15 +300,37 @@ group('Lens, team scope, filters and reload', async (p) => {
   const step = () => text(top(p), 'next-step')
   const before = await step(),
     numbers = await values(p)
+  const scope = () => Promise.all(['market-select', 'product-select'].map((key) => id(p, key).inputValue()))
+  const decisions = async () => [
+    await text(top(p), 'decision-title'),
+    ...(await id(p, 'decision-row').evaluateAll((rows) => rows.map((row) => row.dataset.decisionId))),
+  ]
+  const originalDecisions = await decisions()
+  assert.equal(originalDecisions.length, 3)
   await select(p, 'lens-select', 'ASO')
   const after = await step()
   assert.notEqual(after, before)
+  assert.deepEqual(await scope(), ['Spain', 'Sports'])
   assert.deepEqual(await values(p), numbers)
+  assert.deepEqual(await decisions(), originalDecisions)
   await waitForSave(p, 'lens')
   await p.reload()
   await ready(p)
   assert.equal(await id(p, 'lens-select').inputValue(), 'ASO')
   assert.equal(await step(), after)
+  for (const lens of ['PPC', 'Measurement', 'All']) {
+    await select(p, 'lens-select', lens)
+    assert.deepEqual(await scope(), ['Spain', 'Sports'])
+    assert.deepEqual(await values(p), numbers)
+  }
+  // Only an incompatible product-specific role may change the product. Never the market.
+  await select(p, 'lens-select', 'Gaming')
+  assert.deepEqual(await scope(), ['Spain', 'Gaming'])
+  assert.deepEqual((await values(p)).slice(1), ['142', '€6,240'])
+  await id(p, 'empty-brief').waitFor()
+  await select(p, 'lens-select', 'Sports')
+  assert.deepEqual(await scope(), ['Spain', 'Sports'])
+  assert.deepEqual(await values(p), numbers)
   await click(p, 'clear-filters')
   for (const key of ['lens-select', 'market-select', 'product-select'])
     assert.equal(await id(p, key).inputValue(), 'All')
@@ -517,6 +542,7 @@ group('Workbench and confirmed reset', async (p) => {
   await ready(p)
   await click(p, 'nav-data')
   await tab(p, 'scenarios')
+  await reset(p, 'escape')
   await reset(p, false)
   await click(p, 'nav-decisions')
   await records(p).waitFor()
@@ -531,13 +557,20 @@ group('Workbench and confirmed reset', async (p) => {
   await id(p, 'empty-decisions').waitFor()
 })
 async function reset(p, accept) {
-  const dialog = p.waitForEvent('dialog').then(async (d) => {
-    const type = d.type()
-    if (accept) await d.accept()
-    else await d.dismiss()
-    assert.equal(type, 'confirm')
-  })
-  await Promise.all([dialog, click(p, 'reset-all')])
+  await click(p, 'reset-all')
+  const dialog = p.getByRole('alertdialog')
+  await dialog.waitFor()
+  const focused = (key) => p.waitForFunction((key) => document.activeElement?.dataset.testid === key, key)
+  await focused('reset-cancel')
+  if (accept === 'escape') {
+    await p.keyboard.press('Shift+Tab')
+    await focused('reset-confirm')
+    await p.keyboard.press('Tab')
+    await focused('reset-cancel')
+    await p.keyboard.press('Escape')
+  } else await click(dialog, accept ? 'reset-confirm' : 'reset-cancel')
+  await dialog.waitFor({ state: 'hidden' })
+  await focused('reset-all')
 }
 group('Legacy addresses', async (p, _, url) => {
   for (const [from, to, key] of [

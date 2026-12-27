@@ -1182,3 +1182,79 @@ body:has(.u-sheet-root) .u-toast {
   top: 16px;
   bottom: auto;
 }
+/* The navy column runs the full page height even when content is taller than the viewport. */
+.v3-app {
+  position: relative;
+}
+.v3-app::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--v3-sidebar);
+  background: var(--v3-navy);
+  pointer-events: none;
+}
+.v3-side,
+.v3-main {
+  position: relative;
+}
+.v3-side {
+  position: sticky;
+}
+@media (max-width: 720px) {
+  .v3-app::before {
+    display: none;
+  }
+}
+.u-confirm-root {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 16px;
+  background: transparent;
+}
+.u-confirm {
+  position: relative;
+  width: min(420px, 100%);
+  padding: 20px 22px;
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius);
+  background: var(--v3-card);
+  box-shadow: 0 8px 28px rgba(17, 27, 46, 0.16);
+}
+.u-confirm h2 {
+  font-size: var(--v3-t16);
+}
+.u-confirm p {
+  margin-top: 6px;
+  color: var(--v3-muted);
+}
+.u-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.u-btn-danger {
+  background: var(--v3-bad);
+}
+.u-btn-danger:hover {
+  background: #9c2a31;
+}
+@media (min-width: 1101px) {
+  .v3-head-title {
+    flex: 1 1 auto;
+  }
+  .v3-head-side {
+    flex: none;
+  }
+  .v3-filters {
+    flex-wrap: nowrap;
+  }
+}

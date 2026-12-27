@@ -25,7 +25,7 @@ import { Explore } from './Explore'
 import { Shell } from './Shell'
 import type { Store3 } from './store'
 import { Tour3 } from './Tour3'
-import { Toast } from './ui'
+import { ConfirmDialog, Toast } from './ui'
 import { Workbench } from './Workbench'
 
 export function App3({ store }: { store: Store3 }) {
@@ -38,6 +38,7 @@ export function App3({ store }: { store: Store3 }) {
     store.corrupt ? 'Saved local data could not be read, so it was reset.' : '',
   )
   const [toast, setToast] = useState(message)
+  const [confirming, setConfirming] = useState<((ok: boolean) => void) | null>(null)
   const [tour, setTourState] = useState<number | null>(null)
   const tourSnap = useRef<{ settings: Settings; openId: string | null } | null>(null)
 
@@ -45,8 +46,6 @@ export function App3({ store }: { store: Store3 }) {
 
   // Persist. During the guided replay nothing is written.
   const recoverNext = useRef(false)
-  /** True once market or product was changed by hand this session; lens changes then keep them. */
-  const touchedFilters = useRef(false)
   const lastSaveError = useRef('')
   const announceRef = useRef<(m: string) => void>(() => undefined)
   const latest = useRef<Persisted3>({ version: 3, settings, records, followUps })
@@ -125,26 +124,18 @@ export function App3({ store }: { store: Store3 }) {
   const value: V3 = {
     model,
     settings,
+    // The lens never changes the numbers on its own. Only an impossible lens/product pair is corrected.
     setLens: (role: Lens) =>
       patchFilters(
-        touchedFilters.current
-          ? { role }
-          : role === 'Sports'
-            ? { role, market: 'Spain', product: 'Sports' }
-            : role === 'Gaming'
-              ? { role, market: 'All', product: 'Gaming' }
-              : { role, market: 'All', product: 'All' },
+        role === 'Gaming' && settings.filters.product === 'Sports'
+          ? { role, product: 'Gaming' }
+          : role === 'Sports' && settings.filters.product === 'Gaming'
+            ? { role, product: 'Sports' }
+            : { role },
       ),
-    setMarket: (market: 'All' | Market) => {
-      touchedFilters.current = true
-      patchFilters({ market })
-    },
-    setProduct: (product: 'All' | Product) => {
-      touchedFilters.current = true
-      patchFilters({ product })
-    },
+    setMarket: (market: 'All' | Market) => patchFilters({ market }),
+    setProduct: (product: 'All' | Product) => patchFilters({ product }),
     clearFilters: () => {
-      touchedFilters.current = false
       setSettings((s) => ({ ...s, filters: { ...s.filters, market: 'All', product: 'All', role: 'All' } }))
     },
     // Regression scenarios cover single cases in any market, so they open on the whole-team view.
@@ -211,7 +202,9 @@ export function App3({ store }: { store: Store3 }) {
     announce,
     message,
     resetAll: async () => {
-      if (!window.confirm('Clear local decisions, what-ifs and filters in this browser?')) return
+      const ok = await new Promise<boolean>((resolve) => setConfirming(() => resolve))
+      setConfirming(null)
+      if (!ok) return
       recoverNext.current = true
       lastSaveError.current = ''
       setRecords([])
@@ -299,6 +292,15 @@ export function App3({ store }: { store: Store3 }) {
       <div className="u-sr" role="status" aria-live="polite">
         {message}
       </div>
+      <ConfirmDialog
+        open={confirming !== null}
+        title="Reset everything?"
+        body="This clears saved decisions and what-ifs in this browser."
+        confirmLabel="Reset everything"
+        confirmTestid="reset-confirm"
+        cancelTestid="reset-cancel"
+        onResult={(ok) => confirming?.(ok)}
+      />
       <Toast message={toast} />
     </V3Context.Provider>
   )

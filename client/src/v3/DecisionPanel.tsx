@@ -15,6 +15,19 @@ import './panel.css'
 
 type DecisionProps = { decision: BusinessDecision }
 
+const dayMonth = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const shortDay = (day: string) => (day ? dayMonth.format(new Date(day)) : 'Choose a date')
+
+function sourceValue(value: unknown) {
+  if (value == null) return 'Unknown'
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return text.replace(
+    /(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}):\d{2}(?:\.\d+)?Z)?/g,
+    (_, day: string, time?: string) =>
+      shortDay(day) + ' ' + day.slice(0, 4) + (time ? ', ' + time + ' UTC' : ''),
+  )
+}
+
 function NextStep({ decision: d }: DecisionProps) {
   const impact = d.observedBusinessImpact
   return (
@@ -45,7 +58,7 @@ function NextStep({ decision: d }: DecisionProps) {
 }
 
 function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem }) {
-  const { settings } = useV3()
+  const { settings, copy } = useV3()
   const series = item.metric ? trendFor(settings, decision.scope.id, item.metric) : []
   const [daily, setDaily] = useState(false)
   const points = daily ? series : series.filter((point) => point.matched)
@@ -70,7 +83,7 @@ function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem 
           {points.map(({ day, value, matched }) => (
             <div key={day} data-matched={matched}>
               <span>
-                {day}
+                {shortDay(day)}
                 {day === decision.reportDate ? ' · report' : daily && matched ? ' · matched' : ''}
               </span>
               <span aria-hidden>
@@ -94,18 +107,20 @@ function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem 
         rows.map((row, i) => (
           <details key={i} open={rows.length === 1}>
             <summary>
-              Row {i + 1} · {String(row.id ?? item.factIds[i] ?? item.label)}
+              Row {i + 1} · {sourceValue(row.source_id ?? item.label)}
             </summary>
             <dl>
               {Object.entries(row).map(([name, value]) => (
                 <div key={name}>
                   <dt>{name}</dt>
                   <dd>
-                    {value == null
-                      ? 'Unknown'
-                      : typeof value === 'object'
-                        ? JSON.stringify(value)
-                        : String(value)}
+                    {name === 'id' ? (
+                      <Button size="sm" variant="ghost" onClick={() => void copy(String(value), 'Row ID')}>
+                        Copy row ID
+                      </Button>
+                    ) : (
+                      sourceValue(value)
+                    )}
                   </dd>
                 </div>
               ))}
@@ -122,6 +137,7 @@ function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem 
 function Source({ decision, item }: DecisionProps & { item: EvidenceItem }) {
   const [expanded, setExpanded] = useState(false)
   const id = useId()
+  const standalone = /^(n\/a|equal|passed)$/i.test(item.baseline)
   return (
     <div className="dp-source">
       <button
@@ -133,10 +149,11 @@ function Source({ decision, item }: DecisionProps & { item: EvidenceItem }) {
         onClick={() => setExpanded(!expanded)}
       >
         <span className="dp-label">{item.label}</span>
-        <span className="dp-reading">
-          {item.baseline} → <strong>{item.value}</strong>
+        <span className={standalone ? 'dp-reading dp-standalone' : 'dp-reading'}>
+          {!standalone && item.baseline + ' → '}
+          <strong>{item.value}</strong>
         </span>
-        <strong className="dp-change">{item.change}</strong>
+        {!standalone && <strong className="dp-change">{item.change}</strong>}
         <span className={'dp-stance dp-' + item.stance}>{item.stance}</span>
         <ChevronDown aria-hidden size={15} />
       </button>
@@ -156,7 +173,7 @@ function Evidence({ decision: d }: DecisionProps) {
       <div className="dp-heading">
         <h3>Evidence</h3>
         <span>
-          {d.baseline.label} → {d.reportDate}
+          {d.baseline.label} → {shortDay(d.reportDate)}
         </span>
       </div>
       {items.length ? (
@@ -252,7 +269,7 @@ function MoreEvidence({ decision: d }: DecisionProps) {
           {d.scope.brand} · {d.scope.cohort} · {d.scope.theme}
         </p>
         <p>
-          {d.reportDate} vs {d.baseline.label} · As of {d.asOf}
+          {shortDay(d.reportDate)} vs {d.baseline.label} · As of {model.readLabel}
         </p>
         {scope &&
           [scope.cpa, scope.acquisitions, scope.spend, scope.quality].map((k) => (
@@ -338,7 +355,7 @@ function Actions({ decision: d }: DecisionProps) {
         <span>
           {record && <strong>{record.state} · </strong>}
           {patch.ownerRole ?? record?.ownerRole ?? d.ownerRole} · Due{' '}
-          {patch.due ?? record?.due ?? d.deadline.date}
+          {shortDay(patch.due ?? record?.due ?? d.deadline.date)}
         </span>
         <Button
           variant="ghost"

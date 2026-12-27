@@ -1,26 +1,27 @@
-import {
-  Btn,
-  ClearScope,
-  ConfidenceMark,
-  Empty,
-  Hint,
-  LinkButton,
-  Note,
-  PageTitle,
-  Person,
-  Pick,
-  QueueMark,
-  Where,
-} from '@/components/Common'
+import { Btn, Empty, Hint, LinkButton, Note, PageTitle, Person, Pick, Tabs, Where } from '@/components/Common'
+import { Chips, KindTag, Parts, Strength } from '@/components/Story'
+import { BeforeAfter, CaseTitle, Steps, Undo, useCase } from '@/components/WhatIf'
 import { Card } from '@/components/ui/card'
-import { useHub } from '@/state/hub'
-import { belongs, controls, formatDay, number, scopeFor, scopeRoles, scopes, shift } from '@shared/domain'
+import { useHub, type View } from '@/state/hub'
+import { controls, formatDay, number, scopeFor, scopes, shift } from '@shared/domain'
 import { calculateSignals, type Signal } from '@shared/engine'
 import { getSnapshot } from '@shared/fixtures'
 import { compare, display, metrics, type Metric } from '@shared/metrics'
-import { END, eventState, initial, type Case, type History, type Knobs, type Settings } from '@shared/schema'
+import {
+  defaults,
+  END,
+  eventState,
+  initial,
+  type Case,
+  type History,
+  type Knobs,
+  type Settings,
+} from '@shared/schema'
+import { buildStory, metricLabel, reportLine, typeLabel } from '@shared/story'
+import { guided, type Guided } from '@shared/whatif'
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -365,51 +366,68 @@ function Result({
   day: string
   id: Case
 }) {
-  const { inspect, actions, open } = useHub()
+  const { inspect, actions, open, signals } = useHub()
   const changed = s.map((v) => v.rule + v.confidence).join() !== old.map((v) => v.rule + v.confidence).join()
   const late = h.superseded.length > 0
   const incomplete = !h.days[shift(day, -21)]
   const status = (a: Signal[]) =>
     a.length
-      ? a.map((s) => s.rule + ' · ' + (s.queue === 'Integrity' ? 'Hold' : s.queue)).join(' + ')
+      ? a
+          .map(
+            (s) =>
+              typeLabel(s.rule) +
+              ' · ' +
+              (s.queue === 'Integrity' ? 'Data issue' : s.queue === 'Watch' ? 'Watch only' : 'Needs review'),
+          )
+          .join(' + ')
       : incomplete
-        ? 'Insufficient history'
-        : 'No alert'
+        ? 'Not enough history'
+        : 'Nothing requires attention'
   const a = actions.find((a) => a.scenario_id === id)
   return (
     <div className="flow result" aria-live="polite" data-testid="lab-result">
       <div className="before-after">
         <div>
-          <small>BEFORE · SEED</small>
-          <b>{status(old)}</b>
+          <small>BEFORE · ORIGINAL EVIDENCE</small>
+          <b data-testid="lab-before">{status(old)}</b>
         </div>
         <ArrowRight size={16} />
         <div>
-          <small>AFTER · CURRENT</small>
-          <b>{status(s)}</b>
+          <small>AFTER · CURRENT INPUTS</small>
+          <b data-testid="lab-after">{status(s)}</b>
         </div>
       </div>
-      {s.map((r) => (
-        <section className="result-signal" key={r.id}>
-          <div className="split">
-            <QueueMark signal={r} />
-            <ConfidenceMark value={r.confidence} />
-          </div>
-          <h3>{r.title}</h3>
-          <p>{r.proof}</p>
-          {r.blockedBy.length > 0 && <p className="block-copy">{r.blockedBy.join(' · ')}</p>}
-          {r.suppressed.length > 0 && <p className="subtle">Suppressed: {r.suppressed.join(', ')}</p>}
-          <div className="split">
-            <Person role={r.lead} />
-            <LinkButton onClick={() => inspect(r)}>View evidence</LinkButton>
-          </div>
-        </section>
-      ))}
+      {s.map((r) => {
+        const v = buildStory(r, h)
+        return (
+          <section className="result-signal" key={r.id} data-testid={'result-' + r.rule}>
+            <div className="split">
+              <KindTag signal={r} />
+              <Strength story={v} />
+            </div>
+            <h3>{v.headline}</h3>
+            <p>{r.proof}</p>
+            {r.blockedBy.length > 0 && <p className="block-copy">{r.blockedBy.join(' · ')}</p>}
+            {v.held.length > 0 && <p className="subtle">Paused until resolved: {v.held.join(', ')}</p>}
+            <div className="split">
+              <Person role={r.lead} />
+              <LinkButton
+                onClick={() => {
+                  const live = signals.find((x) => x.id === r.id && x.signature === r.signature)
+                  live ? inspect(live) : open({ type: 'signal', signal: r, history: h })
+                }}
+              >
+                See evidence
+              </LinkButton>
+            </div>
+          </section>
+        )
+      })}
       {!s.length && (
         <Note kind={incomplete ? 'amber' : 'teal'}>
           <b>
             {late
-              ? 'Backfill received'
+              ? 'Late report received'
               : incomplete
                 ? 'No eligible comparison'
                 : changed
@@ -421,7 +439,7 @@ function Result({
               ? 'The published mature cohort replaces the partial row. The original review ID and any decision history are retained.'
               : incomplete
                 ? 'This report day has fewer than three reference weekdays.'
-                : 'No active rule crosses its threshold in this scope.'}
+                : 'No condition is met in this scope with the current inputs.'}
           </p>
         </Note>
       )}
@@ -441,7 +459,7 @@ function Result({
               return (
                 <tr key={k}>
                   <td>
-                    {metrics[k].label}
+                    {metricLabel(k, h.days[day])}
                     <Hint text={metrics[k].meaning} />
                   </td>
                   <td className="right">{display(k, l.now)}</td>
@@ -491,25 +509,118 @@ function Result({
     </div>
   )
 }
-export function Lab() {
-  const { cfg, change, filters, signals, open, go, reset } = useHub()
+const viewName: Record<View, string> = {
+  today: 'Today’s brief',
+  signals: 'Explore signals',
+  matrix: 'Explore signals',
+  actions: 'My work',
+  market: 'Market & channels',
+  channels: 'Market & channels',
+  lab: 'Scenario Lab',
+  data: 'Data & QA',
+}
+function GuidedCase({ g }: { g: Guided }) {
+  const { filters, change } = useHub()
+  const { old } = useCase(g.case)
+  const first = old[0]
+  return (
+    <div className="guided" data-testid={'guided-' + g.id}>
+      <Card className="pad flow">
+        <span className="eyebrow" data-testid="guided-eyebrow">
+          {scopes.findIndex((x) => x.id === g.case) >= 9
+            ? 'A separate example, not in today’s brief'
+            : 'In today’s brief · original evidence'}
+        </span>
+        <CaseTitle id={g.case} />
+        {first ? (
+          <>
+            <h2 data-testid="guided-headline">{first.v.headline}</h2>
+            <Chips story={first.v} />
+            <p className="decision-why">
+              <b>Why this matters:</b> {first.v.why}
+            </p>
+            <Parts story={first.v} role={filters.role} signal={first.s} />
+          </>
+        ) : (
+          <p>The original evidence raises no signal on this report day.</p>
+        )}
+      </Card>
+      <Card className="pad flow">
+        <div className="try" data-testid="try">
+          <div className="try-head">
+            <h3>Try one change</h3>
+            <Undo id={g.case} />
+          </div>
+          <p className="subtle">{g.question} Each button changes the input named on it and nothing else.</p>
+          <Steps id={g.case} steps={g.steps} undo={false} />
+          {filters.day !== END && (
+            <Note kind="amber">
+              What-ifs change the latest report day only.{' '}
+              <LinkButton onClick={() => change({ filters: { ...filters, day: END } })}>
+                Go to {formatDay(END)}
+              </LinkButton>
+            </Note>
+          )}
+        </div>
+        <BeforeAfter id={g.case} watch={g.watch} />
+      </Card>
+    </div>
+  )
+}
+function GuidedLab() {
+  const { cfg, change } = useHub()
+  const current = guided.find((g) => g.case === cfg.focus) ?? guided[0]
+  return (
+    <>
+      <div className="preset-row" role="group" aria-label="Guided what-ifs">
+        {guided.map((g) => {
+          const scope = scopeFor(g.case)
+          return (
+            <button
+              key={g.id}
+              className="preset"
+              data-testid={'preset-' + g.id}
+              aria-pressed={g === current}
+              onClick={() => change({ focus: g.case, clock: 8 })}
+            >
+              <b>{g.title}</b>
+              <span>{g.question}</span>
+              <small>
+                {scope.market} · {scope.product}
+                {cfg.tweaks[g.case] ? ' · changed' : ''}
+              </small>
+            </button>
+          )
+        })}
+      </div>
+      <GuidedCase key={current.id} g={current} />
+    </>
+  )
+}
+function AllScenarios() {
+  const { cfg, change, filters, signals, go, restore } = useHub()
   const normal = cfg.mode === 'baseline'
-  const visible = scopes
-    .slice(0, 9)
-    .filter((s) => belongs(s, filters) && (filters.role === 'All' || scopeRoles(s).includes(filters.role)))
-  const id: Case = visible.some((v) => v.id === cfg.focus.replace('2', ''))
-    ? cfg.focus
-    : (visible[0]?.id ?? cfg.focus)
+  const visible = scopes.slice(0, 9)
+  const id: Case = cfg.focus
   const baseId = id.replace('2', '') as Case
   const side = variants[baseId]
   const day = filters.day
-  const before = useMemo(() => getSnapshot({ ...initial, mode: id, filters }), [id, filters])
-  const after = useMemo(() => getSnapshot({ ...cfg, mode: normal ? 'baseline' : id }), [cfg, normal, id])
+  const scoped = useMemo(() => ({ ...defaults, day }), [day])
+  const before = useMemo(() => getSnapshot({ ...initial, mode: id, filters: scoped }), [id, scoped])
+  const after = useMemo(
+    () => getSnapshot({ ...cfg, mode: normal ? 'baseline' : id, filters: scoped }),
+    [cfg, normal, id, scoped],
+  )
   const h = after.histories.find((h) => h.scope.id === id) ?? after.histories[0]
-  const old = calculateSignals(before, 8, filters),
-    current = calculateSignals(after, cfg.clock, filters)
-  function choose(next: Case) {
-    change({ focus: next, mode: next, clock: 8 })
+  const old = calculateSignals(before, 8, scoped),
+    current = calculateSignals(after, cfg.clock, scoped).filter((s) => normal || s.scope.id === id)
+  const isolated = cfg.mode !== 'meeting' && cfg.mode !== 'baseline'
+  function choose(next: Case, isolate = false) {
+    change({
+      focus: next,
+      clock: 8,
+      mode: next.length > 1 || isolate || isolated ? next : 'meeting',
+    })
   }
   function apply(p: Knobs) {
     change({
@@ -518,21 +629,16 @@ export function Lab() {
       tweaks: { ...cfg.tweaks, [id]: { ...cfg.tweaks[id], ...p } },
     })
   }
-  function restore() {
+  function resetCase() {
     const tweaks = { ...cfg.tweaks }
     delete tweaks[id]
     change({ tweaks, clock: 8 })
   }
   return (
     <>
-      <PageTitle title="Scenario Lab" subtitle="Change the evidence and see which decisions survive.">
-        <Btn icon={RotateCcw} onClick={() => open({ type: 'reset' })}>
-          Reset fixture
-        </Btn>
-      </PageTitle>
       <div className="lab-top split">
         <div className="segmented" role="group" aria-label="Replay presets">
-          <button data-testid="preset-meeting" aria-pressed={cfg.mode === 'meeting'} onClick={reset}>
+          <button data-testid="preset-meeting" aria-pressed={cfg.mode === 'meeting'} onClick={restore}>
             Meeting demo
           </button>
           <button
@@ -544,7 +650,7 @@ export function Lab() {
           </button>
         </div>
         <div className="flexwrap">
-          <span className="subtle">Observation · {formatDay(shift(day, 1))} local</span>
+          <span className="subtle">Simulated read time · {formatDay(shift(day, 1))} local</span>
           <Pick
             label="Observation time"
             icon={Clock3}
@@ -557,6 +663,20 @@ export function Lab() {
           />
         </div>
       </div>
+      {isolated && (
+        <div className="mb-note">
+          <Note kind="amber">
+            <b>Isolated replay.</b> Only case {cfg.mode} is loaded, so Today and the other pages show this
+            case alone until you return.{' '}
+            <LinkButton
+              id="show-all-cases"
+              onClick={() => change({ mode: 'meeting', focus: baseId, clock: 8 })}
+            >
+              Show all cases
+            </LinkButton>
+          </Note>
+        </div>
+      )}
       {day !== END && (
         <div className="mb-note">
           <Note kind="amber">
@@ -567,116 +687,166 @@ export function Lab() {
           </Note>
         </div>
       )}
-      {!visible.length ? (
-        <ClearScope />
-      ) : (
-        <div className="lab-shell">
-          <Card className="case-picker">
-            <h3>Replay cases</h3>
-            {visible.map((s) => (
-              <button
-                key={s.id}
-                data-testid={'case-' + s.id}
-                className="case-option"
-                aria-pressed={!normal && baseId === s.id}
-                onClick={() => choose(s.id)}
+      <div className="lab-shell">
+        <Card className="case-picker">
+          <h3>All scenarios</h3>
+          {visible.map((s) => (
+            <button
+              key={s.id}
+              data-testid={'case-' + s.id}
+              className="case-option"
+              aria-pressed={!normal && baseId === s.id}
+              onClick={() => choose(s.id)}
+            >
+              <span className="case-letter">{s.id}</span>
+              <span>
+                <strong>{s.title}</strong>
+                <small>
+                  {s.market} · {s.product}
+                  {variants[s.id] ? ' · ' + variants[s.id] : ''}
+                </small>
+              </span>
+              {cfg.tweaks[s.id] ? (
+                <span title="Modified" className="changed-dot" />
+              ) : (
+                <ChevronRight size={14} />
+              )}
+            </button>
+          ))}
+        </Card>
+        <div className="lab-main">
+          {normal ? (
+            <Card className="pad">
+              <Empty
+                title={signals.length ? signals.length + ' signals' : 'No alerts in the baseline'}
+                icon={CheckCircle2}
+                body="Normal observations are loaded across the selected scopes. Data and review history remain separate. Choose a case to reintroduce a change."
               >
-                <span className="case-letter">{s.id}</span>
-                <span>
-                  <strong>{s.title}</strong>
-                  <small>
-                    {s.market} · {s.product}
-                    {variants[s.id] ? ' · ' + variants[s.id] : ''}
-                  </small>
-                </span>
-                {cfg.tweaks[s.id] ? (
-                  <span title="Modified" className="changed-dot" />
-                ) : (
-                  <ChevronRight size={14} />
-                )}
-              </button>
-            ))}
-          </Card>
-          <div className="lab-main">
-            {normal ? (
-              <Card className="pad">
-                <Empty
-                  title={signals.length ? signals.length + ' signals' : 'No alerts in the baseline'}
-                  icon={CheckCircle2}
-                  body="Normal observations are loaded across the selected scopes. Data and review history remain separate. Choose a case to reintroduce a change."
-                >
-                  <Btn onClick={() => go('today')}>View daily brief</Btn>
-                </Empty>
-              </Card>
-            ) : (
-              <>
-                <div className="split case-intro">
-                  <div>
-                    <h2>
-                      {id} · {scopeFor(id).title}
-                    </h2>
-                    <Where scope={scopeFor(id)} />
+                <Btn onClick={() => go('today')}>View today’s brief</Btn>
+              </Empty>
+            </Card>
+          ) : (
+            <>
+              <div className="split case-intro">
+                <div>
+                  <h2>
+                    {id} · {scopeFor(id).title}
+                  </h2>
+                  <Where scope={scopeFor(id)} />
+                </div>
+                <div className="flexwrap">
+                  {!isolated ? (
+                    <Btn id="isolate-case" onClick={() => choose(id, true)}>
+                      Isolate case
+                    </Btn>
+                  ) : (
+                    <Btn onClick={() => change({ mode: 'meeting', focus: baseId, clock: 8 })}>
+                      Show all cases
+                    </Btn>
+                  )}
+                  {side && (
+                    <Btn
+                      kind="default"
+                      id={'variant-' + side}
+                      onClick={() => choose(id === side ? baseId : side)}
+                    >
+                      {id === side ? 'Back to ' + baseId : 'Replay ' + side}
+                    </Btn>
+                  )}
+                </div>
+              </div>
+              <p className="lab-explain">{descriptions[id]}</p>
+              <div className="lab-columns">
+                <Card className="pad">
+                  <div className="split lab-col-head">
+                    <h3>
+                      <SlidersHorizontal size={17} />
+                      Inputs
+                    </h3>
+                    <LinkButton end={false} id="restore-inputs" onClick={resetCase}>
+                      Reset case
+                    </LinkButton>
                   </div>
-                  <div className="flexwrap">
-                    {cfg.mode === 'meeting' ? (
-                      <Btn onClick={() => choose(id)}>Isolate case</Btn>
-                    ) : (
-                      <Btn onClick={() => change({ mode: 'meeting', focus: baseId })}>Show all cases</Btn>
-                    )}
-                    {side && (
-                      <Btn
-                        kind="default"
-                        id={'variant-' + side}
-                        onClick={() => choose(id === side ? baseId : side)}
-                      >
-                        {id === side ? 'Back to ' + baseId : 'Replay ' + side}
-                      </Btn>
-                    )}
+                  {day === END && id !== 'I' ? (
+                    <Inputs id={id} cfg={cfg} apply={apply} setClock={(clock) => change({ clock })} />
+                  ) : (
+                    <Note>
+                      {id === 'I'
+                        ? 'No overrides apply to the control case. Compare it with a meeting case.'
+                        : 'Historical observations are read-only.'}
+                    </Note>
+                  )}
+                </Card>
+                <Card className="pad">
+                  <div className="split lab-col-head">
+                    <h3>
+                      <Activity size={18} />
+                      What requires attention
+                    </h3>
+                    <span className="subtle">{current.length} active</span>
                   </div>
-                </div>
-                <p className="lab-explain">{descriptions[id]}</p>
-                <div className="lab-columns">
-                  <Card className="pad">
-                    <div className="split lab-col-head">
-                      <h3>
-                        <SlidersHorizontal size={17} />
-                        Inputs
-                      </h3>
-                      <LinkButton end={false} id="restore-inputs" onClick={restore}>
-                        Reset case
-                      </LinkButton>
-                    </div>
-                    {day === END && id !== 'I' ? (
-                      <Inputs id={id} cfg={cfg} apply={apply} setClock={(clock) => change({ clock })} />
-                    ) : (
-                      <Note>
-                        {id === 'I'
-                          ? 'No overrides apply to the control case. Compare it with a meeting case.'
-                          : 'Historical observations are read-only.'}
-                      </Note>
-                    )}
-                  </Card>
-                  <Card className="pad">
-                    <div className="split lab-col-head">
-                      <h3>
-                        <Activity size={18} />
-                        Rule output
-                      </h3>
-                      <span className="subtle">{current.length} active</span>
-                    </div>
-                    <Result s={current} old={old} h={h} original={before.histories[0]} day={day} id={id} />
-                  </Card>
-                </div>
-                <div className="endline">
-                  Inputs affect{' '}
-                  {cfg.mode === 'meeting' ? 'this case in the full meeting demo' : 'this isolated replay'}.
-                  “Before” uses original observations at 08:00. Saved reviews stay intact.
-                </div>
-              </>
-            )}
-          </div>
+                  <Result s={current} old={old} h={h} original={before.histories[0]} day={day} id={id} />
+                </Card>
+              </div>
+              <div className="endline">
+                Inputs affect {isolated ? 'this isolated replay' : 'this case in the full meeting demo'}.
+                “Before” uses the original observations at 08:00. Saved reviews stay intact.
+              </div>
+            </>
+          )}
         </div>
-      )}
+      </div>
+    </>
+  )
+}
+const labTabs = ['Guided', 'All scenarios'] as const
+export function Lab() {
+  const { cfg, filters, open, restore, origin, back, labTab, setLabTab } = useHub()
+  return (
+    <>
+      <PageTitle
+        title="Scenario Lab"
+        subtitle="Change one piece of evidence and see what still needs attention. The same rules recompute every result."
+      >
+        {origin && (
+          <Btn kind="default" icon={ArrowLeft} id="lab-back" onClick={back}>
+            Back to {viewName[origin.view]}
+          </Btn>
+        )}
+        <Btn
+          icon={RotateCcw}
+          id="lab-restore"
+          onClick={restore}
+          title="Puts the original evidence back. Filters and saved reviews stay as they are."
+        >
+          Restore meeting demo
+        </Btn>
+        <Btn
+          id="lab-reset"
+          onClick={() => open({ type: 'reset' })}
+          title="Also puts the report day and filters back. Saved reviews are kept. Asks first."
+        >
+          Reset filters and inputs
+        </Btn>
+      </PageTitle>
+      <p className="lab-time" data-testid="lab-time">
+        <Clock3 size={14} />
+        <span>
+          Simulated: {reportLine(filters.day, cfg.clock)}.{' '}
+          {origin
+            ? 'Going back restores the inputs and filters you had.'
+            : 'Restore meeting demo undoes what-ifs and keeps your filters. Reset also clears the filters.'}{' '}
+          Saved reviews are never deleted.
+        </span>
+      </p>
+      <Tabs
+        name="Lab views"
+        values={labTabs}
+        value={labTab}
+        onPick={setLabTab}
+        render={(t) => (t === 'Guided' ? 'Guided what-ifs' : 'All scenarios (advanced)')}
+      />
+      {labTab === 'Guided' ? <GuidedLab /> : <AllScenarios />}
     </>
   )
 }

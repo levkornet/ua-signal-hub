@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build && node script/notices.mjs",
     "start": "vite preview --port 4173",
     "check": "tsc --noEmit",
-    "test": "tsx --test tests/domain.test.ts tests/workflow.test.ts",
+    "test": "tsx --test tests/domain.test.ts tests/workflow.test.ts tests/story.test.ts",
     "test:browser": "node tests/browser.mjs",
     "fixtures": "tsx script/fixtures.ts",
     "format": "prettier --write shared client/src/state client/src/views client/src/components/*.tsx client/src/App.tsx client/src/main.tsx client/src/*.css tests script"

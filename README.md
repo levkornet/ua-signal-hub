@@ -1,9 +1,12 @@
 # UA Signal Hub
 
-A synthetic decision inbox for Paid Social Sports, Paid Social Gaming, PPC and App Acquisition / ASO. A fifth role, Measurement, checks alignment. This is an offline simulation, with no connected accounts, outbound actions, tracking or live data. Use only invented text. The public build and a local copy are independent; colleagues do not share a database.
+[Open the public demo](https://ua-signal-hub.pplx.app/) · [Private source](https://github.com/levkornet/ua-signal-hub) · [Private project board](https://github.com/users/levkornet/projects/1) · [Acceptance report](ACCEPTANCE.md)
+
+UA Signal Hub is a synthetic decision inbox for Paid Social Sports, Paid Social Gaming, PPC and App Acquisition / ASO. A fifth role, Measurement, checks whether the evidence agrees. The public demo needs no account. The same simulation runs offline, with no live data or campaign controls. Use only invented text. Reviews stay in the current browser and are not shared with colleagues.
 
 ## Start here
 
+- **One-minute demo:** Open **Shared demand spike** on Today. Compare the search index (+45%) with store visitors (+26%), then select **Try in Lab**. In case A, choose **Set to 110** to clear the alert. Choose **Reset case**, then enable **Stale PPC feed**. The team now has a data problem to investigate, not evidence that demand is flat. Reset the case again before continuing.
 - **Downloaded project:** Extract the archive and double-click `UA Signal Hub.html`. It is a complete standalone build, including Inter, local icons, synthetic inputs and the decision engine. No installation or connectivity is required. In file mode, keep the same tab open and export decisions before closing it.
 - **Source checkout:** Use Node 20.19+ or a current Node 22/24 LTS release with npm. In a terminal at the repository root, run the commands below. Use `npm.cmd` instead of `npm` on Windows if PowerShell blocks the npm script.
 - **Meeting:** Open Today first. The default priorities are a cross-channel change, a store conversion problem and a measurement hold. The in-app Demo guide opens an example at each stop.
@@ -34,7 +37,7 @@ npm run test:browser
 npm run test:browser -- --capture
 ```
 
-Build first. The browser suite starts a loopback-only preview and fresh test profiles, so it does not write to a person's saved demo state. The optional capture flag regenerates three PNGs in `proof/`. See [the acceptance report](ACCEPTANCE.md) for checks, versions and known limitations.
+Build first. The browser suite starts a loopback-only preview and fresh test profiles, so it does not write to a person's saved demo state. The optional capture flag regenerates three PNGs: [Daily brief](proof/01-Daily-brief.png), [Evidence detail](proof/02-Evidence-detail.png) and [Scenario Lab](proof/03-Scenario-Lab.png).
 
 ## Build plan and acceptance criteria
 

@@ -672,7 +672,7 @@ function copyFor(call: Call, r: Read): Copy {
   const noTest = 'The evidence is too thin for a readable test.'
   const nextRead = 'Read the next matched ' + day + ' report. No test is proposed.'
   const trigger = 'It becomes a decision only if a trigger listed in Data & rules is met.'
-  const measurementConfirm = 'Confirm the mature verified count and the cost baseline for this cohort.'
+  const measurementConfirm = 'Confirm the mature verified count and cost baseline.'
   switch (call.kind) {
     case 'risk_funnel':
       return {
@@ -686,9 +686,9 @@ function copyFor(call: Call, r: Read): Copy {
           Math.abs(Math.round(c.conversion.points ?? 0)) +
           ' points.',
         actions: [
-          'Check the traffic path into the app page; hold spend changes until ASO confirms the page.',
-          'Check search coverage and query mix for this theme; share any change with ASO.',
-          'Verify the iOS page release and that the eligible page is live.',
+          'Check the traffic path into the app page; hold spend changes.',
+          'Check search coverage and query mix; share changes with ASO.',
+          'Verify the iOS page release and that the page is live.',
           measurementConfirm,
         ],
         plan: riskPlan,
@@ -707,8 +707,8 @@ function copyFor(call: Call, r: Read): Copy {
         summary:
           'Cost is ' + cost + ' against a ' + target + ' target after a click rise that did not convert.',
         actions: [
-          'Review whether the creative promise matches the landing path; hold spend changes meanwhile.',
-          'Check whether search traffic to the same landing path changed.',
+          'Check the creative promise against the landing path; hold spend changes.',
+          'Check whether search traffic to this landing path changed.',
           'Confirm the store page is unchanged for this path.',
           measurementConfirm,
         ],
@@ -733,10 +733,10 @@ function copyFor(call: Call, r: Read): Copy {
           volRel +
           '.',
         actions: [
-          'Review what drove the extra spend: budget, bids, placements or audience mix. Propose a correction for approval.',
-          'Check whether search spend or prices rose in this scope and share the split.',
-          'Confirm the store page and its conversion are unchanged for this path.',
-          'Confirm spend reconciliation and the verified count for this cohort.',
+          'Find what drove the extra spend; propose a correction for approval.',
+          'Check whether search spend or prices rose in this scope.',
+          'Confirm store page conversion is unchanged for this path.',
+          'Confirm spend reconciliation and the verified count.',
         ],
         plan: riskPlan,
         success: riskSuccess,
@@ -760,10 +760,10 @@ function copyFor(call: Call, r: Read): Copy {
             ? '; cost is ' + cost + ' against a ' + target + ' target.'
             : '; cost is not readable at this volume.'),
         actions: [
-          'Check delivery, audience and landing path for the fall in verified acquisitions.',
-          'Check search coverage and query mix for lost volume in this scope.',
+          'Check delivery, audience and landing path for the lost acquisitions.',
+          'Check search coverage and query mix for lost volume.',
           'Check store page availability and conversion for this path.',
-          'Confirm the verified count is complete and mature before the team acts.',
+          'Confirm the verified count is complete and mature.',
         ],
         plan: riskPlan,
         success:
@@ -817,7 +817,7 @@ function copyFor(call: Call, r: Read): Copy {
           target +
           ' target, with spend and volume near baseline.',
         actions: [
-          'Review whether this scope can reach the target; propose a change or a revised target for approval.',
+          'Review whether this scope can reach target; propose a change.',
           'Share search cost per click and coverage for this scope.',
           'Confirm store conversion is steady for this path.',
           'Confirm the target and baseline apply to this cohort.',
@@ -841,10 +841,10 @@ function copyFor(call: Call, r: Read): Copy {
             ? ' while cost is ' + cost + '; low cost alone is not enough.'
             : '; cost is not readable for this report.'),
         actions: [
-          'Review audience, offer and creative mix behind the weaker quality cohort before adding spend.',
-          'Check whether query mix shifted toward lower-intent terms in this scope.',
-          'Check whether onboarding or page changes coincide with the quality drop.',
-          'Confirm the quality cohort is mature and defined as in the baseline.',
+          'Review audience, offer and creative mix behind the weaker quality cohort.',
+          'Check whether query mix shifted toward lower-intent terms.',
+          'Check whether onboarding or page changes coincide with the drop.',
+          'Confirm the quality cohort is mature and defined as before.',
         ],
         plan: 'Compare the D+7 quality rate of the next matched ' + day + ' cohort with the same baseline.',
         success:
@@ -875,20 +875,20 @@ function copyFor(call: Call, r: Read): Copy {
                     : 'Reconcile outcome counts before reading cost',
         summary: 'Cost cannot be read. ' + o.cost.reason + '. A data gap, not a performance result.',
         actions: [
-          'Hold cost-based changes for this scope until Measurement clears the outcome report.',
-          'Do not read search efficiency for this scope until the hold clears.',
-          'Store data is unaffected; wait for the hold before reading the end of the funnel.',
+          'Hold cost-based changes here until Measurement clears the report.',
+          'Do not read search efficiency here until the hold clears.',
+          'Read store data only; the funnel end waits for the hold.',
           k === 'pending'
-            ? 'Chase the outcome report and confirm when it will be complete.'
+            ? 'Chase the outcome report; confirm when it will be complete.'
             : k === 'immature'
-              ? 'Confirm the date the cohort matures; cost stays unreadable until then.'
+              ? 'Confirm the date this cohort matures.'
               : k === 'mapping'
-                ? 'Fix the event mapping and re-run reconciliation; matching counts alone will not clear it.'
+                ? 'Fix the event mapping and re-run reconciliation; matching counts is not enough.'
                 : k === 'zero'
                   ? 'Confirm whether zero verified acquisitions is real or a reporting gap.'
                   : k === 'spend'
                     ? 'Confirm whether the missing spend is real or a reconciliation gap.'
-                    : 'Reconcile the two outcome counts and confirm which is correct.',
+                    : 'Reconcile the two outcome counts; confirm which is correct.',
         ],
         plan: 'Re-read this scope once the hold clears. No performance comparison before that.',
         success:
@@ -917,16 +917,14 @@ function copyFor(call: Call, r: Read): Copy {
         hold_feed: 'Restore ' + name + ' before reading demand',
       }[call.kind]
       const ownerStep = {
-        hold_governance: 'Get the documented policy review for this creative group before any conclusion.',
-        hold_shared:
-          'Confirm whether store discovery is derived from the search feed; find an independent source.',
-        hold_scope: 'Correct the scope, day or definition mismatch and re-run the check.',
-        hold_conflict:
-          'Check release timing and Android coverage; do not extrapolate between operating systems.',
-        hold_calendar: 'Confirm the event status and local start time with the calendar owner.',
+        hold_governance: 'Get the documented policy review for this creative group.',
+        hold_shared: 'Confirm whether store discovery derives from search; find an independent source.',
+        hold_scope: 'Correct the scope, day or definition mismatch; re-run the check.',
+        hold_conflict: 'Check release timing and Android coverage; do not extrapolate across systems.',
+        hold_calendar: 'Confirm the event status and local start time.',
         hold_feed: 'Restore ' + name + ' or confirm when it will be current.',
       }[call.kind]
-      const wait = 'Hold demand conclusions for this scope until the evidence hold clears.'
+      const wait = 'Hold demand conclusions here until the evidence hold clears.'
       const by = (role: Role, other: string) => (call.owner === role ? ownerStep : other)
       return {
         title,
@@ -937,9 +935,9 @@ function copyFor(call: Call, r: Read): Copy {
           'demand conclusions wait.',
         actions: [
           by(r.h.scope.product, wait),
-          by('PPC', 'Do not propose search changes on this evidence until the hold clears.'),
+          by('PPC', 'Propose no search changes on this evidence yet.'),
           by('ASO', 'Keep store readings separate until the hold clears.'),
-          by('Measurement', 'Confirm cost stays readable and note the evidence hold in the report.'),
+          by('Measurement', 'Confirm cost stays readable; note the evidence hold.'),
         ],
         plan: 'Re-read this scope once the evidence is current and independent.',
         success: 'Every required source is current, independent and matched to this scope.',
@@ -962,9 +960,9 @@ function copyFor(call: Call, r: Read): Copy {
           '; cost is ' +
           (o.cost.ok ? cost + ', inside its triggers.' : 'not readable.'),
         actions: [
-          'Check the traffic path into the app page; change nothing until ASO confirms the page.',
-          'Check search coverage and query mix for this theme; share any change with ASO.',
-          'Verify the iOS page release and that the eligible page is live.',
+          'Check the traffic path into the app page; change nothing yet.',
+          'Check search coverage and query mix; share changes with ASO.',
+          'Verify the iOS page release and that the page is live.',
           measurementConfirm,
         ],
         plan: 'Compare iOS page conversion on the next matched ' + day + ' after the page check.',
@@ -986,8 +984,8 @@ function copyFor(call: Call, r: Read): Copy {
           ' while verified landing conversion fell; cost is ' +
           (o.cost.ok ? cost + ', inside its triggers.' : 'not readable.'),
         actions: [
-          'Review whether the creative promise matches the landing path before adding spend.',
-          'Check whether search traffic to the same landing path changed.',
+          'Check the creative promise against the landing path before adding spend.',
+          'Check whether search traffic to this landing path changed.',
           'Confirm the store page is unchanged for this path.',
           measurementConfirm,
         ],
@@ -1016,11 +1014,11 @@ function copyFor(call: Call, r: Read): Copy {
           ' target.',
         actions: [
           event
-            ? 'Confirm creative and offer readiness for the event; agree a bounded test with PPC.'
-            : 'Confirm creative readiness for this theme; agree a bounded test with PPC.',
-          'Confirm theme coverage and propose a bounded validation test for approval.',
+            ? 'Confirm creative and offer readiness; agree a bounded test with PPC.'
+            : 'Confirm creative readiness; agree a bounded test with PPC.',
+          'Confirm theme coverage; propose a bounded validation test for approval.',
           'Confirm the theme page is live and eligible on iOS.',
-          'Set the comparison cohort and confirm cost and quality stay readable.',
+          'Set the comparison cohort; confirm cost and quality stay readable.',
         ],
         plan: 'Proposed, not approved: a bounded test in this scope against a comparable control, read on mature verified acquisitions.',
         success:
@@ -1050,10 +1048,10 @@ function copyFor(call: Call, r: Read): Copy {
           rel(c.exposure.relative) +
           ' rose together while verified acquisitions barely moved; a holdout test would tell.',
         actions: [
-          'Agree a holdout or comparison test with PPC before changing either channel.',
+          'Agree a holdout test with PPC before changing either channel.',
           'Propose a branded-search holdout test for approval; change nothing yet.',
-          'No store action; confirm page traffic is steady.',
-          'Design the holdout comparison and confirm verified outcomes stay readable.',
+          'Confirm page traffic is steady; nothing else is needed.',
+          'Design the holdout comparison; confirm verified outcomes stay readable.',
         ],
         plan: 'Proposed, not approved: a holdout comparison between matched cohorts, read on mature verified acquisitions.',
         success: 'The holdout shows whether verified acquisitions change when one channel pauses.',
@@ -1078,7 +1076,7 @@ function copyFor(call: Call, r: Read): Copy {
           '. No opportunity is claimed.',
         actions: [
           'Note the demand signal; propose nothing until cost and quality are readable.',
-          'Confirm theme coverage; hold any test proposal until cost and quality are readable.',
+          'Confirm theme coverage; hold test proposals until cost and quality are readable.',
           'Confirm the theme page is live and eligible on iOS.',
           'Say when cost and quality will be readable for this cohort.',
         ],
@@ -1094,10 +1092,10 @@ function copyFor(call: Call, r: Read): Copy {
         title: 'Explain the small count gap',
         summary: 'Cost is withheld. ' + o.cost.reason + '. Mapping passes, so nothing else is blocked.',
         actions: [
-          'No action. Cost returns once the two counts match.',
-          'No action. Search readings are unaffected.',
-          'No action. Store readings are unaffected.',
-          'Explain the count gap before cost is published for this scope.',
+          'Nothing needed from you; cost returns once the counts match.',
+          'Nothing needed from you; search readings are unaffected.',
+          'Nothing needed from you; store readings are unaffected.',
+          'Explain the count gap before cost is published.',
         ],
         plan: nextRead,
         success: 'Both outcome counts match on a mature cohort.',
@@ -1116,9 +1114,9 @@ function copyFor(call: Call, r: Read): Copy {
           cfg.minVerified +
           '); cost and store movements are too small to read.',
         actions: [
-          'No action. Keep the scope running as planned until the sample is readable.',
-          'No action. Search volume here is too small to compare.',
-          'No action. Page visitors are too few to compare with baseline.',
+          'Keep the scope running as planned until the sample is readable.',
+          'Nothing needed from you; search volume here is too small to compare.',
+          'Nothing needed from you; page visitors are too few to compare.',
           'Flag when this scope reaches ' + cfg.minVerified + ' mature verified acquisitions.',
         ],
         plan: nextRead,
@@ -1140,9 +1138,9 @@ function copyFor(call: Call, r: Read): Copy {
           cost +
           ', so outcomes are steady so far.',
         actions: [
-          'Plan a creative refresh check; outcomes are steady, so no change is needed yet.',
-          'No action. Search readings are unaffected.',
-          'No action. Store readings are unaffected.',
+          'Plan a creative refresh check; outcomes are steady so far.',
+          'Nothing needed from you; search readings are unaffected.',
+          'Nothing needed from you; store readings are unaffected.',
           'Keep cost and quality for this cohort in the next report.',
         ],
         plan: nextRead,
@@ -1162,10 +1160,10 @@ function copyFor(call: Call, r: Read): Copy {
           cost +
           '.',
         actions: [
-          'No action. Do not plan on a modelled estimate alone.',
-          'No action. Search interest in this scope is steady.',
-          'Compare the estimate with first-party store data before drawing a conclusion.',
-          'No action. Verified outcomes are steady.',
+          'Do not plan on a modelled estimate alone.',
+          'Nothing needed from you; search interest here is steady.',
+          'Compare the estimate with first-party store data first.',
+          'Nothing needed from you; verified outcomes are steady.',
         ],
         plan: nextRead,
         success: 'First-party store or search data confirms or rejects the estimate.',
@@ -1182,9 +1180,9 @@ function copyFor(call: Call, r: Read): Copy {
           (o.cost.ok ? cost : 'not readable') +
           '.',
         actions: [
-          'No action. Keep the scope running as planned.',
-          'No action. Search readings are unaffected.',
-          'Check that the store sample is large enough before comparing.',
+          'Keep the scope running as planned.',
+          'Nothing needed from you; search readings are unaffected.',
+          'Check the store sample is large enough before comparing.',
           'Flag when the sample becomes readable.',
         ],
         plan: nextRead,

@@ -124,7 +124,7 @@ function TopDecision({ d, showScope }: { d: BusinessDecision; showScope: boolean
         <span className="br-top-scope">
           {showScope ? d.scope.label : null}
           {showScope && showImpact ? ' · ' : null}
-          {impact.measure !== 'none' && impact.value ? (
+          {showImpact ? (
             <span className="br-impact">{impact.value}</span>
           ) : null}
         </span>

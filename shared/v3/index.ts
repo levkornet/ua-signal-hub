@@ -77,15 +77,7 @@ export function buildBrief(settings: Settings, config: Config = defaultConfig): 
     reportDate: day,
     reportLabel: formatDay(day) + ' report',
     readLabel: formatDay(shift(day, 1)) + ', ' + String(settings.clock).padStart(2, '0') + ':00',
-    periodLine:
-      weekdayName(day) +
-      ' ' +
-      formatDay(day) +
-      ' report, mature cohort, compared with ' +
-      (matched || 'the') +
-      ' matched ' +
-      weekdayName(day, true) +
-      's',
+    periodLine: 'Mature cohort vs ' + (matched || 'no') + ' matched ' + weekdayName(day, true) + 's',
     health: healthOf(results.flatMap((r) => r.health)),
     focus,
     scopes,

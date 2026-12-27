@@ -15,7 +15,7 @@ UA Signal Hub V3 is a synthetic decision brief for a cross-channel acquisition t
 ## Start here
 
 - **Standalone file:** extract the release archive and open `UA Signal Hub.html` in a browser. Font, icons, synthetic fixtures and the decision engine are bundled inside one offline file.
-- **Source checkout:** requires Node 20.19+ (or current Node 22/24 LTS) and npm. Run from the repository root:
+- **Source checkout:** requires Node.js `^20.19.0 || >=22.12.0` and npm. Run from the repository root:
 
 ```sh
 npm ci
@@ -135,7 +135,7 @@ Key repository areas:
 - `shared/v3/`: business configuration, KPI provenance, decision engine, records, follow-up and sample import adapter.
 - `shared/`: unchanged V1/V2 evidence rules (`rules.ts`, `engine.ts`, `metrics.ts`) and extended domain/schema/fixture generators.
 - `client/src/v3/`: Brief, Explore, Decisions, DecisionPanel, DataRules, Workbench and local store.
-- `tests/`: 137 logic tests, 38 V3 Chromium browser groups, density gate and V2 browser regression suite.
+- `tests/`: 137 logic tests, 41 V3 Chromium browser groups, density gate and V2 browser regression suite.
 - `docs/formulas.md`, `docs/evidence-model.md`, `docs/testing.md`: complete KPI formulas, evidence rules and test reference.
 - `ACCEPTANCE.md`: pre-handoff verification record for V3, V2 and V1.
 

@@ -607,7 +607,7 @@ try {
     'What-if applied: changed inputs for 1 case. Results that depend on it are hypothetical until you undo it. Undo what-if',
   )
   assert.equal(await t(p, 'select-market').inputValue(), 'Spain')
-  await shot(p, '04-guided-what-if')
+  await shot(p, '04-guided-what-if', true)
   await nav(p, 'today')
   // The hypothetical follows the reader to Today, and says so there with its own undo.
   assert.match(await flat(t(p, 'applied-strip')), /^What-if applied: changed inputs for 1 case\./)
@@ -631,7 +631,7 @@ try {
   assert.equal(await text(p, 'ba-outcome'), 'Still on hold')
   assert.match(await flat(t(p, 'ba-row-aligned')), /100 72 100/)
   assert.match(await flat(t(p, 'ba-row-cpqe')), /Cost per verified acquisition N\/A N\/A N\/A/)
-  await shot(p, '05-guided-what-if-hold')
+  await shot(p, '05-guided-what-if-hold', true)
   await click(p, 'whatif-E-fix')
   assert.equal(await text(p, 'ba-outcome'), 'Nothing requires attention now')
   assert.match(await flat(t(p, 'ba-row-cpqe')), /€40 N\/A €40/)

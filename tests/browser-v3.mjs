@@ -193,6 +193,19 @@ for (const [width, height] of sizes) {
   )
 }
 
+group('Brief tile widths 721 through 1440', async (p) => {
+  for (let width = 721; width <= 1440; width++) {
+    await p.setViewportSize({ width, height: 900 })
+    const problem = await p.evaluate(() => {
+      const tiles = [...document.querySelectorAll('[data-testid^="kpi-"]')].filter((el) => el.clientWidth)
+      if (tiles.length < 3) return 'Missing tiles'
+      const bad = tiles.find((el) => el.scrollWidth !== el.clientWidth)
+      return bad && [bad.dataset.testid, bad.scrollWidth, bad.clientWidth]
+    })
+    assert.equal(problem, undefined, width + 'px: ' + JSON.stringify(problem))
+  }
+})
+
 group('Decision detail and source drill-down', async (p) => {
   await open(p)
   for (const key of ['panel-next-step', 'panel-impact', 'panel-evidence', 'panel-checks'])
@@ -722,6 +735,36 @@ group(
     await records(p).waitFor()
     assert.equal(await records(p).count(), 1)
     assert.deepEqual(requests, [offline])
+  },
+  { local: true },
+)
+
+group(
+  'Standalone file: deep links, redirects, history and reload',
+  async (p) => {
+    const match = async (route, heading) => {
+      await p.waitForURL(offline + '#/' + route)
+      await p.getByRole('heading', { level: 1, name: heading, exact: true }).waitFor()
+      await p.waitForFunction((title) => document.title === title, heading + ' | UA Signal Hub')
+    }
+    for (const [route, heading] of [
+      ['explore', 'Explore'],
+      ['decisions', 'Decisions'],
+      ['data/methodology', 'Data & rules'],
+      ['signals', 'Explore'],
+    ]) {
+      await p.goto('about:blank')
+      await p.goto(offline + '#/' + route)
+      await match(route === 'signals' ? 'explore' : route, heading)
+      if (route === 'data/methodology')
+        await p.getByRole('heading', { name: 'Definitions', exact: true }).waitFor()
+    }
+    await click(p, 'nav-decisions')
+    await match('decisions', 'Decisions')
+    await p.goBack()
+    await match('explore', 'Explore')
+    await p.reload()
+    await match('explore', 'Explore')
   },
   { local: true },
 )

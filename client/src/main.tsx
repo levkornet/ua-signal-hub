@@ -1,7 +1,6 @@
+import { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Router } from 'wouter'
-import { memoryLocation } from 'wouter/memory-location'
-import { useHashLocation } from 'wouter/use-hash-location'
 import { App3 } from './v3/App3'
 import { openStore3 } from './v3/store'
 import { initial3 } from '@shared/v3'
@@ -13,8 +12,62 @@ import './v3/decisions.css'
 import './v3/data.css'
 
 const root = createRoot(document.getElementById('root')!)
-const hook =
-  location.protocol === 'file:' || window.top !== window.self ? memoryLocation().hook : useHashLocation
+/**
+ * Hash routing that works over http, from file:// and inside sandboxed preview frames.
+ * It always starts from the address's #/route, keeps the address in step when the browser allows,
+ * follows the back button, and keeps working in memory when history or hash writes are refused.
+ */
+function safeHashLocation() {
+  const listeners = new Set<() => void>()
+  const read = () => {
+    try {
+      const h = window.location.hash.replace(/^#!?/, '').split('?')[0]
+      return h ? (h.startsWith('/') ? h : '/' + h) : '/'
+    } catch {
+      return '/'
+    }
+  }
+  let current = read()
+  const emit = () => listeners.forEach((l) => l())
+  const sync = () => {
+    const next = read()
+    if (next !== current) {
+      current = next
+      emit()
+    }
+  }
+  try {
+    window.addEventListener('hashchange', sync)
+    window.addEventListener('popstate', sync)
+  } catch {
+    // Without events the in-memory route still works.
+  }
+  const navigate = (to: string, opts?: { replace?: boolean }) => {
+    if (to === current) return
+    current = to
+    try {
+      if (opts?.replace) history.replaceState(history.state, '', '#' + to)
+      else history.pushState(null, '', '#' + to)
+    } catch {
+      try {
+        if (opts?.replace) location.replace('#' + to)
+        else location.hash = to
+      } catch {
+        // Address writes refused (sandboxed frame): keep the route in memory only.
+      }
+    }
+    emit()
+  }
+  const subscribe = (cb: () => void) => {
+    listeners.add(cb)
+    return () => {
+      listeners.delete(cb)
+    }
+  }
+  const snapshot = () => current
+  return (): [string, typeof navigate] => [useSyncExternalStore(subscribe, snapshot), navigate]
+}
+const hook = safeHashLocation()
 openStore3(initial3)
   .then((store) =>
     root.render(

@@ -1290,3 +1290,52 @@ body:has(.v3) {
   margin-left: auto;
   text-align: right;
 }
+/* Mid widths: the reference text may wrap and the graphic drops below it, never clipped. */
+@media (max-width: 1279px) {
+  .br-tiles .u-kpi {
+    min-width: 0;
+  }
+  .br-tiles .u-kpi-foot {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .br-tiles .u-kpi-sub {
+    white-space: normal;
+    min-width: 0;
+  }
+}
+@media (max-width: 1279px) {
+  .br-tiles .u-kpi-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  .br-tiles .u-kpi-value {
+    font-size: var(--v3-t28, 28px);
+  }
+}
+@media (max-width: 900px) {
+  .br-hide-md {
+    display: none;
+  }
+}
+@media (max-width: 1279px) {
+  .br-tiles .u-kpi-graphic {
+    max-width: 100%;
+  }
+  .br-tiles .u-tbar {
+    max-width: 100%;
+  }
+}
+.br-tiles .u-kpi {
+  min-width: 0;
+}
+.br-tiles .u-kpi-foot {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.br-tiles .u-kpi-sub {
+  white-space: normal;
+  min-width: 0;
+}

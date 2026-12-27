@@ -615,7 +615,12 @@ export function Explore() {
                           {item.acquisitions.status === 'ok' && acqDelta ? (
                             <span className={`ex-sub-delta u-ink-${item.acquisitions.tone}`}>{acqDelta}</span>
                           ) : item.acquisitions.status === 'unavailable' && item.acquisitions.reason ? (
-                            <span className="ex-sub-reason">{item.acquisitions.reason}</span>
+                            <span className="ex-sub-reason">
+                              {item.cpa.status === 'unavailable' &&
+                              item.cpa.reason === item.acquisitions.reason
+                                ? 'see cost'
+                                : item.acquisitions.reason}
+                            </span>
                           ) : null}
                         </dd>
                       </div>
@@ -627,7 +632,11 @@ export function Explore() {
                           {item.spend.status === 'ok' && spendDelta ? (
                             <span className={`ex-sub-delta u-ink-${item.spend.tone}`}>{spendDelta}</span>
                           ) : item.spend.status === 'unavailable' && item.spend.reason ? (
-                            <span className="ex-sub-reason">{item.spend.reason}</span>
+                            <span className="ex-sub-reason">
+                              {item.cpa.status === 'unavailable' && item.cpa.reason === item.spend.reason
+                                ? 'see cost'
+                                : item.spend.reason}
+                            </span>
                           ) : null}
                         </dd>
                       </div>

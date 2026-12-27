@@ -55,7 +55,7 @@ function FocusTiles({ s }: { s: ScopeKpis }) {
           change(cpa) && (
             <>
               {change(cpa)}
-              <span className="br-hide-sm">&nbsp;vs baseline</span>
+              <span className="br-hide-md">&nbsp;vs baseline</span>
             </>
           )
         }

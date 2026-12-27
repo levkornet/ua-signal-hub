@@ -1,14 +1,14 @@
 # UA Signal Hub: acceptance report
 
-This report has two parts. The first covers the V2 UX revision on branch `v2-ux-revision`, which is a preview and is not published. The second is the unchanged record of the V1 release that the public demo still serves.
+This report has two parts. The first covers the V2 UX revision, which was published to the public demo on 27 December 2026 and merged into `main`. The second is the unchanged record of the V1 release (tag `v1.0.0`).
 
 ## V2 UX revision
 
-**Result: all nine pre-handoff checks passed in the tested environment.** On 27 December 2026 the production build passed 29 domain, workflow and story tests and 14 Chromium browser groups (19 checks, six screen sizes). An independent first-use review was run against the built application in three passes; its findings were fixed and re-tested, and the few points left open are listed below. V2 has not been published: the public address still serves V1.
+**Result: all nine pre-handoff checks passed in the tested environment.** On 27 December 2026 the production build passed 29 domain, workflow and story tests and 14 Chromium browser groups (19 checks, six screen sizes). An independent first-use review was run against the built application in three passes; its findings were fixed and re-tested, and the few points left open are listed below. After these checks V2 was published to the public address, where the browser suite was repeated (see Published site).
 
 ### Reproduce the checks
 
-Run on 27 December 2026 in a fresh clone of the branch at revision `fdd91c0`. Later commits change this report only. Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
+Run on 27 December 2026 in a fresh clone at revision `fdd91c0`. Later commits change only this report and the README. Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
 
 | Command, in order | Observed result |
 | --- | --- |
@@ -18,7 +18,7 @@ Run on 27 December 2026 in a fresh clone of the branch at revision `fdd91c0`. La
 | `npm run build` | Type check and production build passed. One standalone HTML file, 950,965 bytes including notices. |
 | `npm run test:browser -- --capture` | 14 groups passed (19 checks). Ten screenshots written to `proof/v2/`: nine byte-identical to the committed files, one differing by 14 anti-aliased pixels in the sidebar text. |
 
-`git diff main -- shared/engine.ts shared/rules.ts shared/metrics.ts shared/fixtures.ts shared/schema.ts` is empty: the signal engine, rules, thresholds, fixtures and saved-data schema are the V1 files. The SHA-256 of the standalone `UA Signal Hub.html` built from this branch is `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99`; the fresh clone and the working copy produced the same file.
+`git diff v1.0.0 -- shared/engine.ts shared/rules.ts shared/metrics.ts shared/fixtures.ts shared/schema.ts` is empty: the signal engine, rules, thresholds, fixtures and saved-data schema are the V1 files. The SHA-256 of the standalone `UA Signal Hub.html` built from this revision is `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99`; the fresh clone and the working copy produced the same file.
 
 ### Pre-handoff checks
 
@@ -73,18 +73,28 @@ The follow-ups in the last column and in this list were made after pass 3. They 
 - Chromium only. Firefox, Safari and physical phones or tablets were not tested; phone and tablet results come from Chromium at those window sizes.
 - No screen reader session was run. Keyboard order, focus return, labels and roles were checked by script.
 - The first-use review was an independent automated reviewer working from the running interface, not a colleague. Its last pass did not exercise saving a draft, Refresh demo brief, exports, Explore signals, My work or Data & QA; those are covered by the scripted checks only. A short session with one or two UA managers is still worth doing before wider use.
-- Opening a profile edited in V2 with the V1 build was not exercised end to end. Both versions use the same schema file and version number.
+- Saved data was checked across versions with one review and one draft (see Published site), not with every field or a long history.
 - Reviews, roles and the audit trail are local to one browser. They are a simulation of a review workflow, not shared or multi-user collaboration, authentication or a secure audit log.
 - All data is synthetic. No real campaign, source integration, spend or person is connected or affected, and nothing is sent anywhere.
-- V2 is not published. The public address serves V1 until a release is approved.
+- The page title and description in the static page head still carry V1 wording ("Daily brief"). They show in link previews and until the application starts; the tab title is correct once it has loaded.
+
+### Published site
+
+V2 was published to [the public demo](https://ua-signal-hub.pplx.app/) on 27 December 2026 from revision `9110e1a`, using the standalone file with the SHA-256 given above. The hosting platform obfuscates the e-mail addresses in the licence notices and adds its own decoder script from the same address, so the served page is slightly larger than the file (951,578 bytes).
+
+| Check | Result |
+| --- | --- |
+| Review of dependencies, secrets and risky patterns before publishing | No blocking or warning findings. `npm audit`: 0 critical, 0 high and 3 moderate advisories, all in build-time tooling; 0 in the dependencies that ship. No secrets, no environment files, no embedded frames and no requests to other addresses at run time. |
+| Saved data across versions, on one local address | A profile written by V1 (one new review, deferred, next to V1's four example reviews) opened in V2 with no invalid-data notice, and loading left the saved reviews unchanged. V2 then resolved that review and added a draft; the file stayed version 1. The edited profile opened in V1 again, with the saved reviews unchanged by loading and both reviews listed. No console errors or warnings in either version. |
+| Browser suite against the public address | The same 14 groups (19 checks) passed in fresh sessions, 13 of them against the public address; the offline-file group is local by nature. No application console errors or warnings and no requests to other addresses. The only console notes came from the hosting platform's `Permissions-Policy` header. |
 
 ### Roll back
 
-V1 is tag `v1.0.0` on `main` and remains the public demo. V2 lives only on branch `v2-ux-revision` and its pull request. To drop V2, close the pull request; to run V1 locally, `git checkout v1.0.0 && npm ci && npm run build`. The saved-data format is the same in both versions.
+V1 is tag `v1.0.0`. To put V1 back on the public address, build it (`git checkout v1.0.0 && npm ci && npm run build`) and publish that build to the same address. To return `main` to V1, revert the V2 merge commit. Reviews saved in either version open in the other.
 
 ## V1 release record
 
-The text below is the acceptance report of the V1 release (tag `v1.0.0`), kept as written apart from the heading levels and the location of the three screenshots.
+The text below is the acceptance report of the V1 release (tag `v1.0.0`), kept as written apart from the heading levels and the location of the three screenshots. Where it mentions the public demo, it means the V1 version served there until 27 December 2026.
 
 **Result: 13 of 13 acceptance criteria passed in the tested environments.** On 27 December 2026, a clean build passed 17 domain and workflow tests and 12 Chromium browser test groups. The [public demo](https://ua-signal-hub.pplx.app/) was also exercised without sign-in in two separate browser sessions.
 

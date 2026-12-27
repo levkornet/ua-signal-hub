@@ -1,6 +1,6 @@
 # UA Signal Hub
 
-[Public demo (V1)](https://ua-signal-hub.pplx.app/) · [Private source](https://github.com/levkornet/ua-signal-hub) · [Private project board](https://github.com/users/levkornet/projects/1) · [Acceptance report](ACCEPTANCE.md)
+[Public demo](https://ua-signal-hub.pplx.app/) · [Source](https://github.com/levkornet/ua-signal-hub) · [Project board](https://github.com/users/levkornet/projects/1) · [Acceptance report](ACCEPTANCE.md)
 
 UA Signal Hub is a synthetic decision inbox for Paid Social Sports, Paid Social Gaming, PPC and App Acquisition / ASO. A fifth role, Measurement, checks whether the evidence agrees. Each channel sees a different part of the same story; the hub puts those parts side by side, says what the evidence supports and names who checks what. It runs offline, with no live data and no campaign controls. Use only invented text. Reviews stay in the current browser and are not shared with colleagues.
 
@@ -8,8 +8,8 @@ UA Signal Hub is a synthetic decision inbox for Paid Social Sports, Paid Social 
 
 | Version | Where | Status |
 | --- | --- | --- |
-| V1 | `main`, tag `v1.0.0`, [public demo](https://ua-signal-hub.pplx.app/) | Released. Unchanged by this branch. |
-| V2 | branch `v2-ux-revision` | UX revision for first-time UA managers. Preview only. Not published to the public address. |
+| V2 | `main`, [public demo](https://ua-signal-hub.pplx.app/) | Current. UX revision for first-time UA managers, published to the public address on 27 December 2026. |
+| V1 | tag `v1.0.0` | First release. Kept unchanged for reference and rollback. |
 
 V2 is a revision of V1, not a rebuild. The signal engine, rules R01 to R10, thresholds, synthetic fixtures, IDs, replay model, data quality gates, source rows and the saved-data format are the same files as in V1. V2 changes how the result is presented and how a first-time user moves through it. [Roll back to V1](#roll-back-to-v1) at any time.
 
@@ -133,7 +133,7 @@ Saved reviews are local drafts. They are not sent, assigned or visible to anyone
 
 ## First-use review and known limits
 
-Before handoff, an independent first-use review used the V2 preview in three passes of about 90 seconds each, on a fresh profile at 1280 × 720 and through the interface only. Each pass answered five questions: what changed, why it matters to Paid Social Sports, what to do next, what evidence is missing and what happens when a source is late. All five could be answered without documentation in every pass. The gaps it reported were fixed between passes. The last pass found none that blocks a handoff; its remaining points, and what was done about each, are in the [acceptance report](ACCEPTANCE.md).
+Before handoff, an independent first-use review used the V2 build in three passes of about 90 seconds each, on a fresh profile at 1280 × 720 and through the interface only. Each pass answered five questions: what changed, why it matters to Paid Social Sports, what to do next, what evidence is missing and what happens when a source is late. All five could be answered without documentation in every pass. The gaps it reported were fixed between passes. The last pass found none that blocks a handoff; its remaining points, and what was done about each, are in the [acceptance report](ACCEPTANCE.md).
 
 - **Synthetic only.** One seeded data set, fictional brands, events and values. Nothing is connected and no campaign can be changed.
 - **Local, single user.** Reviews are drafts in one browser. **Working as** is a view, not a sign-in, and nothing here is shared, assigned or sent.
@@ -145,7 +145,6 @@ Before handoff, an independent first-use review used the V2 preview in three pas
 
 ## Roll back to V1
 
-- **Public demo:** nothing to do. The public address still serves V1 and this branch does not publish.
-- **Source:** `git checkout v1.0.0` (or `main`), then `npm ci && npm run build`. The V1 standalone file is also in the V1 archive.
-- **Saved data:** V1 and V2 read and write the same version 1 file through the same schema, so no migration is needed in either direction.
-- **Abandon V2:** close the pull request without merging. `main` and the tag are untouched.
+- **Public demo:** build V1 (`git checkout v1.0.0`, then `npm ci && npm run build`) and publish that build to the same address. The address does not change.
+- **Source:** `git checkout v1.0.0`, then `npm ci && npm run build`. To return `main` to V1, revert the V2 merge commit. The V1 standalone file is also in the V1 archive.
+- **Saved data:** V1 and V2 read and write the same version 1 file through the same schema, so no migration is needed in either direction. This was checked both ways on one address: reviews saved in V1 opened in V2, and reviews edited in V2 opened in V1.

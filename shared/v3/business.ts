@@ -1403,7 +1403,7 @@ export function decide(
   const deadline =
     tier === 3
       ? {
-          date: shift(day, 8),
+          date: shift(day, 7),
           label: 'Next ' + weekdayName(day, true) + ' report',
           reason: 'Nothing to act on before the next matched report.',
         }
@@ -1523,12 +1523,14 @@ export function decide(
   const due =
     deadline.label === 'Today' || deadline.label === 'Tomorrow'
       ? 'Due ' + lower(deadline.label)
-      : 'Review at the ' + lower(deadline.label)
+      : 'Review with the ' + lower(deadline.label)
   const third = partners.find((x) => x !== call.partner && x !== call.owner)
   const parts = [
     scope.label + ', ' + formatDay(day) + ' report (' + call.label.toLowerCase() + '): ' + copy.summary,
     short[call.owner] + ' leads: ' + copy.actions[indexOf(call.owner)],
-    short[call.partner] + ': ' + copy.actions[indexOf(call.partner)],
+    short[call.partner] +
+      ': ' +
+      copy.actions[indexOf(call.partner)].replace('Nothing needed from you; ', 'No action; '),
     due + ' (' + formatDay(deadline.date) + ').',
     'Synthetic data. Nothing was changed in any platform.',
   ]

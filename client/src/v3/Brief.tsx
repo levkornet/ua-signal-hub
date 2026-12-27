@@ -124,9 +124,7 @@ function TopDecision({ d, showScope }: { d: BusinessDecision; showScope: boolean
         <span className="br-top-scope">
           {showScope ? d.scope.label : null}
           {showScope && showImpact ? ' · ' : null}
-          {showImpact ? (
-            <span className="br-impact">{impact.value}</span>
-          ) : null}
+          {showImpact ? <span className="br-impact">{impact.value}</span> : null}
         </span>
       </div>
       <h3 id="br-top-title" className="br-top-title" data-testid="decision-title">

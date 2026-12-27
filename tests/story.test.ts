@@ -75,7 +75,7 @@ test('S01 · the digest is generated from the signals in scope and never invents
 test('S02 · case A shows the metric each channel actually contributes, with a stable metric as context', () => {
   const v = story(byCase('A'))
   a.equal(v.headline, 'Check readiness for the Solstice Cup')
-  a.equal(v.where, 'Spain · Sports · Atlas · Solstice Cup')
+  a.equal(v.where, 'Spain · Sports · BrandES · Solstice Cup')
   a.equal(v.urgency, 'Event confirmed for 17 Jan 2027, 19:00 CET')
   a.equal(v.strength.label, 'Strong evidence')
   a.deepEqual(

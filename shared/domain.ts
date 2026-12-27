@@ -18,7 +18,7 @@ export const zones: Record<Market, string> = {
   UK: 'Europe/London',
   Germany: 'Europe/Berlin',
 }
-export const brand: Record<Market, string> = { Spain: 'Atlas', UK: 'Northstar', Germany: 'Meridian' }
+export const brand: Record<Market, string> = { Spain: 'BrandES', UK: 'BrandUK', Germany: 'BrandDE' }
 export const code: Record<Market, string> = { Spain: 'ES', UK: 'UK', Germany: 'DE' }
 export const ownerName: Record<Role, string> = {
   Sports: 'Paid Social · Sports',

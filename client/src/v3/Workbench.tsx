@@ -80,17 +80,25 @@ export function Workbench() {
   )
   return (
     <div className="dr-wb">
+      {/* The V2 app comes first in the DOM, so its skip link is the first stop in tab order.
+          The bar is placed visually at the top by CSS (docked over the V2 sidebar on wider screens). */}
+      <div className="dr-wb-app">{nested ? body : <Router base="/v2">{body}</Router>}</div>
       <div className="dr-wb-bar" data-testid="workbench-bar" role="region" aria-label="Rule workbench">
         <span className="dr-wb-title">
           <b>Rule workbench</b> (earlier interface)
           <span className="dr-wb-note">Synthetic data. Separate saved reviews from the brief.</span>
         </span>
-        <button type="button" className="dr-wb-back" data-testid="workbench-back" onClick={() => go('/')}>
+        <button
+          type="button"
+          className="dr-wb-back"
+          data-testid="workbench-back"
+          aria-label="Back to Brief"
+          onClick={() => go('/')}
+        >
           <ArrowLeft size={16} aria-hidden="true" />
-          Back to Brief
+          <span className="dr-wb-back-text">Back to Brief</span>
         </button>
       </div>
-      <div className="dr-wb-app">{nested ? body : <Router base="/v2">{body}</Router>}</div>
     </div>
   )
 }

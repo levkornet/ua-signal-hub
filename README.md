@@ -1,154 +1,158 @@
 # UA Signal Hub
 
-[Public demo (V2)](https://ua-signal-hub.pplx.app/) · [Source](https://github.com/levkornet/ua-signal-hub) · [Acceptance report](ACCEPTANCE.md)
+Turn cross-channel evidence into actionable acquisition decisions.
 
-UA Signal Hub V3 is a synthetic decision brief for a cross-channel acquisition team covering Paid Social Sports, Paid Social Gaming, PPC, App Acquisition / ASO and Measurement. It produces at most one consolidated decision per scope from cost per verified acquisition against a configured target and a matched-weekday baseline, verified acquisition volume and mature cohort quality, with channel observations attached as evidence. The interface has three destinations (Brief, Explore, Decisions) and one quiet Data & rules area. It runs offline as a standalone HTML file: nothing is sent outside the browser, nobody is notified and no ad platform or campaign is connected or changed.
+### [Open live demo](https://ua-signal-hub.pplx.app/)
 
-## Version status
+V3 · Synthetic data only (all figures, brands and events are fictional) · Deterministic rules · 137 logic tests and 41 browser groups passing in Chromium · Live demo smoke-tested signed out on desktop and phone (22 of 22 checks, 27 December 2026) · Reviewed so far by automated reviewers, not by real users
 
-| Version | Where | Status |
+![UA Signal Hub Morning Brief at 1440 by 900 showing KPI tiles and prioritised decisions](proof/v3/01-brief-1440x900.png)
+
+## For acquisition managers
+
+In a typical cross-channel team, Paid Social, PPC, App Acquisition / ASO and Measurement each review their own dashboard every morning. A cost spike in Paid Social can begin in a store page release, a search demand shift or a broken event mapping in another team's tool. With often no single owner of the joined view, teams can debate spend before confirming whether the funnel or the numbers broke first.
+
+UA Signal Hub combines those views into one daily brief with at most one consolidated decision per scope. Each morning a manager opens Brief, checks cost per verified acquisition against target and matched-weekday baseline, opens the top decision to see supporting evidence and the lead role, and saves a local record or copies a short handoff. Nothing is sent outside the browser and no campaign or budget is changed.
+
+### Two-minute tour
+
+Nobody has to read code to use the tool. Walk through the full loop in the live demo in two minutes:
+
+1. Open [the live demo](https://ua-signal-hub.pplx.app/). Brief opens on Paid Social Sports in Spain with three KPI tiles and today's decisions.
+2. Select **Open decision** on the top card (`Check the app funnel before changing spend`) to view your next check, grouped channel evidence and unknowns.
+3. Under **Try a what-if**, run **Spend back at €4,000**: cost moves from €60 to €50. Select **Reset**, then run **Restore iOS downloads to 400**: cost stays at €60, while the lead shifts from ASO to Sports social and the title changes, showing the store page is not the whole story. Select **Reset** again before saving the original decision.
+4. Select **Save local decision** and **Copy handoff** to review the note for the lead role.
+5. Open **Decisions**, select **Mark as open**, and select **Load synthetic follow-up report · 22 Jan** to see the measured verdict.
+
+### Worked synthetic case: Spain, Sports, app path
+
+On 15 January 2027, search interest is +35% while iOS page conversion fell 12 percentage points (32% to 20%). Cost per verified acquisition reached €60 against a €45 target (baseline €40, +50%), with 80 verified acquisitions against 100 and matched spend of €4,800 against €4,000 (€1,200 above target cost at observed volume).
+
+The engine raises one decision: **Check the app funnel before changing spend**, led by **ASO**.
+
+- **Paid Social Sports:** Check the traffic path to the app page; change no spend yet.
+- **ASO:** Verify the iOS page release and that the page is live.
+- **How it is measured:** success criterion is `Cost within 10% of the €45 target on at least 50 mature verified acquisitions.` The 22 January follow-up report shows cost €60 to €46 on 100 mature verified acquisitions with quality steady at 41%, recorded as **Improved**. As stated on the record, comparing two reports does not show the step caused the change.
+
+![Decision detail panel for ES1 showing next action, evidence chips and what-if presets](proof/v3/02-decision-detail.png)
+
+The decision panel links channel evidence, unknowns and what-if presets to one lead role without leaving Brief.
+
+![Decisions view showing the ES1 record after loading the 22 January follow-up report](proof/v3/05-decisions-follow-up.png)
+
+Decisions moves local drafts to open and computes a measured verdict only when a matured follow-up report is loaded.
+
+## For technical reviewers
+
+```mermaid
+flowchart LR
+  S["Validated sample file<br/>schema + token scan"] --> W["What-if inputs"]
+  W --> G["Synthetic channel inputs<br/>PPC, Paid Social, app stores iOS/Android,<br/>outcome report, estimates, observations, calendar"]
+  Q["D+7 quality cohort<br/>separate sidecar"] --> K["Source validation and<br/>matched KPI calculation"]
+  G --> K
+  G --> R["Evidence rules<br/>R01 to R10"]
+  K --> E["Deterministic decision engine<br/>at most one decision per scope"]
+  R --> E
+  E --> U["Role-specific interface<br/>Brief, Explore, Decisions"]
+  U --> L["Local decision records and<br/>measured follow-up"]
+  U -. "Try a what-if" .-> W
+```
+
+### Decision logic
+
+Pure TypeScript functions (`shared/v3/kpis.ts`, `shared/v3/business.ts`) evaluate each scope in a fixed seven-step precedence order: (1) outcome metric on hold or social governance failure, (2) cost, volume or mature quality risk, (3) non-outcome channel source on hold, (4) funnel blocker, (5) opportunity to verify (only when cost and mature quality are readable), (6) watch, and (7) healthy (no decision). Each scope emits at most one decision. In any role view, decisions led by that role sort ahead first, followed by the four priority tiers.
+
+### Data-quality holds
+
+Cost per verified acquisition is withheld as `N/A` whenever the outcome report is late, incomplete or fails QA, the cohort is immature, event mapping is not `PASS`, spend is missing or non-positive, the attribution window does not match (`Verified last touch`, 7 days), verified and matched counts disagree, or mature volume is below floor. Valid scopes stay readable.
+
+### What-if recomputation
+
+What-if presets edit inputs and rerun the same generator, KPI and decision functions. Changing the read clock in Data & rules is a separate timestamp replay with no look-ahead, not a what-if.
+
+### Typed sample adapter
+
+`shared/v3/adapter.ts` exports a synthetic JSON sample, validates re-imported files locally with strict Zod schemas, and converts them to what-if inputs for the generator. It requires `data_kind: 'synthetic'`, enforces a 200 KiB (204,800 bytes) file limit, rejects unknown fields, duplicate scopes and invalid counts, and scans for forbidden key/token patterns plus email, IPv4 and phone-like strings.
+
+### Test coverage
+
+- **Logic:** 137 tests in seven files cover the business rules and thresholds, the six audit probes, the decision records, measured follow-up, the sample adapter and the unchanged V1 and V2 regression suites.
+- **Browser:** 41 Chromium groups run against the production build and the standalone file, including layout checks at 1440×900, 1280×720, 1024×768 and 390×844, keyboard and focus order, offline use and saved-decision persistence. The earlier V2 suite (14 groups) runs against the workbench at `#/v2/`.
+- **Density:** the Brief must stay at or under 110 visible words at 1440×900 and 20 words per card explanation; it measures 108 and 20.
+- **Live:** a smoke test of the hosted demo in fresh signed-out sessions on desktop and phone passed 22 of 22 checks.
+
+Results, review rounds and open points are in the [acceptance report](ACCEPTANCE.md); commands are in the [testing guide](docs/testing.md).
+
+### Reproducible build and deployment
+
+`npm run build` runs strict TypeScript checks, bundles the app, fonts, icons and synthetic fixtures into one offline HTML file (`dist/public/index.html`) with zero runtime network calls, and generates third-party notices. The live demo is that static file on ordinary hosting. To roll back to V2, build tag `v2.0.0` and publish that file; V2 also remains reachable inside V3 at `#/v2/`.
+
+### Thresholds
+
+All thresholds below are illustrative prototype settings in code, not company targets.
+
+| Setting | Value | Meaning |
 | --- | --- | --- |
-| V3 | branch `v3-product-reset` | Under review. Build it from this branch; it is not yet published to the public address. |
-| V2 | `main`, tag `v2.0.0`, [public demo](https://ua-signal-hub.pplx.app/) | Unchanged at the public address until the owner decides. Also reachable inside V3 under Data & rules as the Rule workbench (`/v2`). |
-| V1 | tag `v1.0.0` | First release. Kept unchanged for reference and rollback. |
+| Cost above target | `>= +10%` (`cpaAboveTargetPct`) | Efficiency risk when mature cost is 10%+ above scope target. |
+| Cost above baseline | `>= +20%` (`cpaAboveBaselinePct`) | Efficiency risk when mature cost is 20%+ above matched-weekday baseline. |
+| Volume drop | `<= -15%` (`volumeDropPct`), baseline `>= 20`, spend `> -10%` (`spendFlatPct`) | Volume risk when verified acquisitions drop 15%+ from a baseline of at least 20 and spend change is strictly above -10% (exactly -10% does not trigger). |
+| Quality drop | `<= -5 pp` (`qualityDropPoints`) | Quality risk when D+7 mature quality rate falls 5+ points vs baseline. |
+| Count reconciliation | `0` gap (and `> 0` verified) for cost; Hold if gap `>= 10` and `> 15%` | Any non-zero gap or zero canonical count withholds cost. Hold when gap is at least 10 and over 15% (100 vs 84 is Hold; 100 vs 85 is Watch); UK2 (100 vs 95) is Watch, ES3 (100 vs 72, mapping FAIL) is Hold. |
+| Cohort maturity | `mature === true` (D+7 quality sidecar) | Immature outcome rows trigger a hold; immature quality reads N/A and blocks opportunities. |
+| Minimum verified acquisitions | `20` (`minVerified`) | Below 20 always withholds cost, though the scope is not always Watch (a large drop from a healthy baseline can still be a volume risk). |
+| Minimum quality cohort | `50` (`minQualityCohort`) | Quality rate requires at least 50 mature eligible acquisitions (pooled across >= 3 days for baseline). |
+| Baseline weekday floor | `>= 3` of 4 matched weekdays | Fewer than 3 compatible matched weekdays leaves baseline unavailable. |
+| Scope targets (EUR) | ES1/ES2/ES3/UK1/DE1 `€45`; UK2 `€46`; ES4 `€48`; UK3 `€50`; DE2 `€52`; default `€45` | Configured per-scope target cost per verified acquisition. |
+| Follow-up materiality and success sample | `>= 10%` cost (`costChangePct`), `>= 50` mature verified (`minVolume`), `>= 5 pp` quality (`qualityPoints`) | Improved needs cost down 10%+ on 50+ mature verified acquisitions and quality not down 5+ points (flat quality qualifies); a quality drop of 5+ points blocks Improved and can be Worsened even if cost moved under 10%. `minVolume` (50) also sets the success-criterion sample. |
 
-## Start here
+### Documentation
 
-- **Standalone file:** extract the release archive and open `UA Signal Hub.html` in a browser. Font, icons, synthetic fixtures and the decision engine are bundled inside one offline file.
-- **Source checkout:** requires Node.js `^20.19.0 || >=22.12.0` and npm. Run from the repository root:
+- [KPI formulas and N/A rules](docs/formulas.md)
+- [Evidence model and precedence](docs/evidence-model.md)
+- [Testing and verification guide](docs/testing.md)
+- [Acceptance report](ACCEPTANCE.md)
+- [V3 release notes, nine-scope pack and repository inventory](docs/release-notes-v3.md)
+
+### Roadmap
+
+- Usability test with real colleagues in two roles.
+- Approved read-only data integrations behind the typed adapter.
+- Shared, authenticated decision records.
+- Outcome validation against real historical results.
+
+### What this is and is not
+
+- **Synthetic prototype:** invented figures, brands and events; no live ad platform, attribution feed or warehouse.
+- **Deterministic engine:** no model at runtime; all decisions follow inspectable TypeScript rules.
+- **Development method:** built with AI-assisted development and verified by automated checks.
+- **No deployment or impact claim:** no real rollout, no measured cost-per-acquisition improvement, and no campaign, budget or platform is changed.
+- **Review and browser limits:** reviews so far were automated rather than with real users; browser checks run in Chromium only.
+
+## Versions and running locally
+
+| Version | Reference | Status |
+| --- | --- | --- |
+| V3 | `main`, tag `v3.0.0`, [live demo](https://ua-signal-hub.pplx.app/) built from revision `124d544` | Current release. |
+| V2 | tag `v2.0.0` | Preserved for rollback and reachable inside V3 at `#/v2/`. |
+| V1 | tag `v1.0.0` | First release, kept unchanged. |
+
+Requires Node.js `^20.19.0 || >=22.12.0` and npm:
 
 ```sh
 npm ci
-npm run dev
-```
-
-Open [the development server](http://localhost:5000) or the address printed by Vite. To regenerate fixtures, run logic tests and build the standalone file (`dist/public/index.html`):
-
-```sh
-npm run fixtures
 npm test
 npm run build
 npm start
 ```
 
-Browser and density checks (after `npm run build` and `npx playwright install chromium`):
+Browser, density and live smoke checks (after `npx playwright install chromium` and `npm run build`):
 
 ```sh
 npm run test:browser
 npm run test:density
+npm run fixtures
 npm run test:browser:v2
+npm run test:live -- https://ua-signal-hub.pplx.app/
 ```
 
-No environment variables, API keys, database or external network calls are required at runtime.
-
-## What V3 changes from V2
-
-### Adds
-
-- **Business decision layer (`shared/v3/`):** versioned configuration (`config.ts`), scoped outcome KPIs with provenance (`kpis.ts`), consolidated per-scope business decisions (`business.ts`), local decision records (`records.ts`), measured follow-up from later synthetic reports (`followup.ts`) and a typed local sample-file import adapter (`adapter.ts`).
-- **Nine-scope brief pack (`mode: 'brief'`, report day 15 January 2027, read 16 January 08:00):** varied economics across Spain, UK and Germany, with configured prototype targets (not company targets):
-
-| Scope | Path | Baseline (spend / verified / cost) | Report day | Target | Decision |
-| --- | --- | --- | --- | --- | --- |
-| ES1 | Spain · Sports · App path | €4,000 / 100 / €40 | €4,800 / 80 / €60; search +35%; iOS conversion 32% to 20% | €45 | Efficiency risk (funnel evidence) |
-| ES2 | Spain · Sports · Tidewater Cup event | €5,700 / 150 / €38 | €5,850 / 156 / €37.50; search +45%; iOS visitors +26%; event confirmed | €45 | Opportunity to verify |
-| ES3 | Spain · Sports · Web path | €3,600 / 100 / €36 | Counts 100 vs 72, mapping FAIL; cost N/A | €45 | Measurement hold |
-| ES4 | Spain · Gaming · App path | €6,300 / 140 / €45 | €6,240 / 142 / €43.94 | €48 | Healthy (no decision) |
-| UK1 | UK · Gaming · App path | €4,000 / 100 / €40 | €8,000 / 100 / €80; delivery and CTR stable | €45 | Efficiency risk (spend-driven) |
-| UK2 | UK · Sports · Web path | €4,400 / 100 / €44 | Counts 100 vs 95, mapping PASS; cost N/A with reason | €46 | Watch (count gap) |
-| UK3 | UK · Gaming · New app page | €600 / 12 | 14 verified, 25 iOS page visitors; cost N/A | €50 | Watch (small sample) |
-| DE1 | Germany · Gaming · App path | €4,320 / 120 / €36; quality 44% | €4,200 / 120 / €35; quality 30% | €45 | Quality risk |
-| DE2 | Germany · Sports · App path | €3,000 / 60 / €50 | €3,060 / 61 / €50.16 | €52 | Healthy (no decision) |
-
-- **Local decision records and measured follow-up:** save a local draft in one click, mark it open, and load a synthetic follow-up report or comparable-control test result (22 January) to compute an improved, worsened, inconclusive or blocked verdict from matured data. A manual note or reviewed state alone is never counted as measured improvement.
-- **Role views:** picking a role in the header puts the scopes that role leads first and shows that role's next check on the card.
-- **Local sample-file import:** under Data & rules > Sample import, download a synthetic JSON sample, edit a scope row and re-import it locally. Strict validation rejects non-synthetic labels, unknown fields, invalid counts, duplicate scopes, files above 200 kB and anything resembling personal data or identifiers.
-
-### Changes
-
-- **Three destinations:** **Brief** (today's KPI tiles and up to three prioritised decisions), **Explore** (cross-market scope table with search, sort and metric tiles) and **Decisions** (local decision log, status changes and measured follow-up), plus one quiet **Data & rules** link.
-- **Brief density budget:** Brief keeps visible copy at or below 110 words at 1440 × 900 (excluding navigation, numbers and dates) and at most 20 words per card explanation.
-- **Slide-over decision panel:** clicking **Open decision** opens your next step, grouped evidence with trend drill-down, checks, what-if presets, one-click local save and a 40 to 80 word copyable handoff.
-
-### Keeps
-
-- **Ten deterministic evidence rules (`R01` to `R10`):** thresholds and observations remain intact as supporting evidence. `shared/engine.ts`, `shared/rules.ts` and `shared/metrics.ts` are unchanged from V2; `shared/schema.ts`, `shared/domain.ts` and `shared/fixtures.ts` were extended for the V3 brief pack and D+7 quality cohorts.
-- **Twelve earlier scenarios (`A` to `I`, `C2`, `F2`, `H2`):** the rules and numbers are unchanged from V2. The fictional brand labels were replaced with neutral placeholders (`BrandES`, `BrandUK`, `BrandDE`), so the generated fixtures differ from V2 only in those labels and the identifiers derived from them (snapshot `SYN-2701-2027-01-15-74ixnx`).
-- **Earlier addresses:** `/today` redirects to `/`; `/signals`, `/market`, `/channels` and `/matrix` redirect to `/explore`; `/actions` redirects to `/decisions`; `/lab` redirects to `/data/scenarios`.
-- **Offline single-file build:** everything bundles into one standalone HTML file with zero runtime network calls.
-
-### Moves
-
-- **Data & rules:** five tabs hold the operational detail away from Brief:
-  - **Source status:** freshness, completeness, mapping and count alignment per source.
-  - **Scenarios and replay:** scenario picker, read-clock selector, guided replay and link to the Rule workbench.
-  - **How it is calculated:** KPI definitions, precedence order, N/A rules and configured prototype thresholds.
-  - **Tables and exports:** scoped KPI table, raw channel tables and CSV/JSON exports.
-  - **Sample import:** download a synthetic JSON sample, edit a scope row and re-import it with validation.
-- **Rule workbench (`/v2/`):** the complete V2 interface remains reachable under **Data & rules > Scenarios and replay > Open rule workbench**, with its own separate saved data.
-
-## How a decision is made
-
-Each scope is evaluated in a fixed seven-step precedence order:
-
-1. Outcome metric on hold (stale, incomplete, failed mapping, or count gap above 10%) or social governance failure: **Measurement hold**.
-2. Cost above target or baseline, verified volume drop, or mature cohort quality drop: **Efficiency risk** (or **Quality risk** when cost holds and quality drops).
-3. Non-outcome evidence on hold (stale channel source) with readable outcomes: **Measurement hold**.
-4. Funnel blocker (for example iOS app-page conversion drop) without an outcome risk: **Funnel blocker**.
-5. Opportunity to verify: demand up with an upcoming confirmed event, only when both cost and mature quality are readable.
-6. Watch: minor count gap (3% to 10%), small sample (below 20 verified acquisitions or 100 app-page visitors), or mixed demand signals.
-7. Healthy: no decision is created.
-
-Decisions are ordered by four transparent priority tiers, with scope ID breaking ties:
-
-- **Tier 0 (Critical hold):** blocked outcome ahead of a confirmed event within 72 hours.
-- **Tier 1 (Validated risks and funnel blockers):** ordered by amount above target cost at observed volume (`max(0, spend - target × verified)`), then verified volume loss.
-- **Tier 2 (Remaining holds and opportunities):** ordered by due date.
-- **Tier 3 (Watch):** minor count gaps, small samples and mixed demand signals.
-
-Full arithmetic, N/A rules, source feeds and test commands are documented in [formulas](docs/formulas.md), [evidence model](docs/evidence-model.md) and [testing](docs/testing.md).
-
-## Five-minute meeting walkthrough
-
-| Minute | Where | What to do and observe |
-| --- | --- | --- |
-| 0:00 to 1:00 | Brief (default: Spain, Sports, Paid Social · Sports) | Three tiles show ES1: cost €60 vs €45 target, 80 verified vs 100 baseline, €4,800 spend vs €4,000 (€1,200 above target at observed volume). ES1 sits on top, followed by ES2 (Opportunity to verify) and ES3 (Measurement hold). |
-| 1:00 to 2:00 | ES1 > **Open decision** | Read the next step and evidence chips. Under What-if, run **Spend back at €4,000**: cost recomputes to €50 on 80 verified acquisitions. Reset the what-if. Switch the header role picker to **App Acquisition · ASO** to see ASO's check first. |
-| 2:00 to 3:00 | ES3 > **Open decision** | Under What-if, run **Counts match, mapping unchanged**: ES3 stays held because mapping still fails. Run **Counts match and mapping passes**: the hold clears and cost restores to €36. Reset the what-if. |
-| 3:00 to 4:00 | ES1 > **Save local decision** > **Decisions** | Save a local draft on ES1 (nothing is sent). Open **Decisions**, select **Mark as open**, then **Load synthetic follow-up report** (22 Jan). The measured verdict reports **Improved** (€60 to €46 on 100 mature verified acquisitions, quality held). |
-| 4:00 to 5:00 | **Data & rules > Scenarios and replay** | Choose **Late outcome report**: at 08:00 cost is N/A on a measurement hold; switch the read clock to 14:00 and cost computes to €47.62 with no open decision. Switch to **Quiet day (no decisions)** to confirm zero decisions and **All sources current**. |
-
-## Files and persistence
-
-V3 persists settings, local decision records and loaded follow-up IDs to its own browser-private file (`ua-signal-hub-v3.json`, schema version 3) via the origin-private file system. V2's saved file (`ua-signal-hub-demo-v1.json`) is never modified by V3.
-
-Storage fallback order:
-
-1. Origin-private file system (`ua-signal-hub-v3.json`) when running on `http://` or `https://`.
-2. Tab history state when running from a local `file://` path.
-3. In-memory only inside a sandboxed or embedded preview frame (never requests browser storage).
-
-Writes are serialised, check for concurrent edits in another tab, and never overwrite corrupt data without an explicit recovery step that keeps a backup copy.
-
-Key repository areas:
-
-- `shared/v3/`: business configuration, KPI provenance, decision engine, records, follow-up and sample import adapter.
-- `shared/`: unchanged V1/V2 evidence rules (`rules.ts`, `engine.ts`, `metrics.ts`) and extended domain/schema/fixture generators.
-- `client/src/v3/`: Brief, Explore, Decisions, DecisionPanel, DataRules, Workbench and local store.
-- `tests/`: 137 logic tests, 41 V3 Chromium browser groups, density gate and V2 browser regression suite.
-- `docs/formulas.md`, `docs/evidence-model.md`, `docs/testing.md`: complete KPI formulas, evidence rules and test reference.
-- `ACCEPTANCE.md`: pre-handoff verification record for V3, V2 and V1.
-
-## Known limits
-
-- **Synthetic only.** All figures, brands, competitions and cohorts are invented. No live ad platform, attribution system or reporting warehouse is connected.
-- **Local, single user.** Decision records stay in one browser. Role switching is a view filter, not authentication, and no colleague is notified.
-- **Illustrative settings.** Configured targets and thresholds are prototype settings, not company targets. The canonical acquisition event is fictional and is not a deposit, install or registration.
-- **Browser coverage.** Automated checks run in Chromium at desktop, laptop, tablet and mobile sizes. Firefox, Safari, physical handsets and screen readers were not tested.
-- **Review stage.** V3 was reviewed by independent automated first-use reviewers, not by colleagues. A two-role usability session with real colleagues is the next milestone.
-
-## Roll back to V2 and V1
-
-- **To V2 (`v2.0.0`):** `git checkout v2.0.0 && npm ci && npm run build`. Publish `dist/public/index.html` to the demo address. V2 reads its own untouched `ua-signal-hub-demo-v1.json` file.
-- **To V1 (`v1.0.0`):** `git checkout v1.0.0 && npm ci && npm run build`. V1 and V2 share the same version 1 saved-data schema, so no migration is needed between them.
-- **Inside V3 without rolling back:** open **Data & rules > Scenarios and replay > Open rule workbench** (`/v2/`).
+`npm run test:live -- <url>` runs a signed-out desktop (`1440x900`) and phone (`390x844`) smoke test against a hosted copy without starting a local server.

@@ -12,23 +12,22 @@ cost / acquisition = matched_spend / mature_verified_acquisitions
 
 - Numerator: reconciled spend for the exact scope (market, product, path/cohort, and report day).
 - Denominator: mature, independently verified acquisitions (`canonical_count`) for the same scope, attribution model (`Verified last touch`), and maturity window (`7` days).
-- Minimum volume: at least `20` mature verified acquisitions (`minVerified = 20`) in the current period and in the baseline.
+- Minimum volume: at least `20` mature verified acquisitions (`minVerified = 20`) in the current period and on each accepted baseline day.
 - Exact reconciliation: the reconciliation cross-check count (`aligned_count`) must equal `canonical_count` (`|canonical_count - aligned_count| = 0`), with `mapping = 'PASS'` and `qa = 'PASS'`.
 
 In `shared/metrics.ts`, division (`divide(x, y, scale)`) returns `null` whenever either operand is `null`, non-finite, or `y <= 0`. Results are rounded to 8 decimal places internally before display formatting.
 
 ## Matched-weekday baseline
 
-Comparisons use matched weekdays from the prior 4 weeks (`lookbacks = [7, 14, 21, 28]` days before the report day). At least `3` compatible, complete, fresh, and volume-qualified reference days are required for a valid baseline comparison.
+Comparisons use matched weekdays from the prior 4 weeks (`lookbacks = [7, 14, 21, 28]` days before the report day). At least `3` compatible, complete, fresh, and volume-qualified reference days are required for a valid baseline comparison (cost baseline requires at least `20` mature verified acquisitions on each accepted reference day; quality baseline requires at least `50` mature eligible acquisitions pooled across at least `3` prior matched weekdays, not per day).
 
-- **Ratio metrics (cost per acquisition, conversion rates, quality rate):** baseline values use a **pooled ratio** over the valid matched weekdays, never an average of daily ratios:
+- **V3 outcome ratios (cost per verified acquisition and D+7 quality rate):** baseline values use a **pooled ratio** over the valid matched weekdays, never an average of daily ratios:
   ```
   baseline_cpa = sum(matched_spend_i) / sum(verified_acquisitions_i)
   baseline_quality = sum(quality_completed_i) / sum(quality_eligible_i) * 100
-  baseline_rate = sum(numerator_i) / sum(denominator_i) * 100
   ```
-  Averaging daily CPAs or daily rates weights low-volume days equally with high-volume days and distorts the true aggregate cost. `weighted(pairs, scale)` in `shared/metrics.ts` computes the pooled ratio and returns `null` if any constituent pair is missing or has a non-positive denominator.
-- **Count and index series (spend, verified acquisitions, search interest, impressions, visitors):** baseline values use the median of the same qualified matched-weekday observations (requiring at least 3 valid matched weekdays).
+  Averaging daily CPAs or daily quality rates weights low-volume days equally with high-volume days and distorts the true aggregate rate.
+- **Evidence metrics, funnel rates, and count/index series (store conversion, landing quality, CTR, spend, verified acquisitions, search interest, impressions, visitors):** baseline values use the **median** of the qualified matched-weekday observations (`shared/metrics.ts`, `shared/v3/kpis.ts`).
 
 ## Change vs baseline and vs target
 
@@ -45,7 +44,7 @@ For cost per acquisition against a configured scope target (`target`):
 - **Default risk triggers (`defaultConfig`):**
   - Cost above baseline by at least `20%` (`cpaAboveBaselinePct = 20`).
   - Cost above configured target by at least `10%` (`cpaAboveTargetPct = 10`).
-  - Verified acquisitions down by at least `15%` (`volumeDropPct = 15`) while spend is not down by at least `10%` (`spendFlatPct = 10`).
+  - Verified acquisitions down by at least `15%` (`volumeDropPct = 15`) on a baseline of at least `20` verified acquisitions (`minVerified = 20`) while spend is not down by at least `10%` (`spendFlatPct = 10`).
 
 Configured prototype targets (EUR): `ES1: 45`, `ES2: 45`, `ES3: 45`, `ES4: 48`, `UK1: 45`, `UK2: 46`, `UK3: 50`, `DE1: 45`, `DE2: 52`, with `defaultTarget: 45` for scopes without their own entry (such as the regression scenarios).
 
@@ -74,7 +73,7 @@ quality_rate = (quality_completed / quality_eligible) * 100
 ```
 
 - **Denominator:** an explicitly eligible, matured acquired cohort (`D+7` availability) with a consistent quality definition across current and baseline periods.
-- **Minimum cohort size:** at least `50` mature eligible acquired users in each period (`minQualityCohort = 50`).
+- **Minimum cohort size:** at least `50` mature eligible acquired users in the current period, and at least `50` pooled across at least `3` prior matched weekdays for the baseline (`minQualityCohort = 50`).
 - **Risk trigger:** a decline of at least `5` percentage points (`qualityDropPoints = 5`) relative to the matched-weekday baseline.
 - **Maturity gate:** if the quality cohort is immature (`qualityMature = false`), the quality rate is `null` (unknown). Unknown quality is never treated as a pass and cannot support a positive efficiency claim.
 
@@ -89,11 +88,13 @@ A metric renders as `N/A` (stored as `null`, never `0`, `Infinity`, or `NaN`) wh
 | Missing, partial, suppressed, or invalid coverage | `N/A` (unknown, never zero) |
 | Feed age exceeds freshness limit (`36h`, or `72h` for estimates) | `N/A` |
 | `qa !== 'PASS'` or `mapping !== 'PASS'` | `N/A` for dependent metrics |
-| Immature cohort (`mature === false`) | `N/A` for verified outcomes, cost, and quality |
-| Non-reconciled counts (`canonical_count !== aligned_count`) | `N/A` for cost per acquisition, with explicit reason |
-| Zero or non-positive denominator (`<= 0`) | `N/A` |
+| Missing or non-positive reconciled spend (`reconciled_spend === null` or `<= 0`) | `N/A` for cost per acquisition (`hold`; paid cohort without spend is never a free acquisition) |
+| Immature outcome row (`bi.mature === false`) | `N/A` for verified acquisitions and cost (`hold`); the separate D+7 quality cohort sidecar is checked independently on its own `quality.mature` flag |
+| Immature quality cohort (`quality.mature === false`) | `N/A` for quality rate |
+| Non-reconciled counts (`canonical_count !== aligned_count`) | `N/A` for cost per acquisition, with explicit reason (`hold` when gap is `>= 10` and `> 15%` of verified count; `watch` otherwise) |
+| Zero or non-positive denominator (`<= 0`) | `N/A` (`hold` when `canonical_count` is zero) |
 | Below sample floor (`< 20` verified acquisitions for CPA; `< 50` eligible cohort for quality; `< 200` visitors for store conversion; `< 1,000` impressions or `< 50` clicks for CTR) | `N/A` for judgment / risk claims |
-| Fewer than 3 qualified matched-weekday reference days | Baseline comparison marked invalid; cost comparison withheld |
+| Fewer than 3 qualified matched-weekday reference days | Trend baseline is unavailable (`baseline = null`, baseline change `N/A`), while a valid current-day cost can still be computed and checked against target |
 | Incompatible scope, currency, attribution model, window, or definition across dates | Reference day excluded from baseline |
 
 Totals across scopes with different paths or definitions are never fabricated.

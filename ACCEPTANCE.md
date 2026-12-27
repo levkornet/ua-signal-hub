@@ -1,6 +1,6 @@
 # UA Signal Hub: acceptance report
 
-This report has three parts. The first covers the V3 product reset on branch `v3-product-reset`, currently under review before publication. The second is the unchanged record of the V2 UX revision (published to the public demo on 27 December 2026 and merged into `main`, tag `v2.0.0`), and the third is the unchanged record of the V1 release (tag `v1.0.0`).
+This report has three parts. The first covers the V3 product reset, published to the public demo on 27 December 2026 and merged into `main`. The second is the unchanged record of the V2 UX revision (published to the public demo on 27 December 2026 and merged into `main`, tag `v2.0.0`), and the third is the unchanged record of the V1 release (tag `v1.0.0`).
 
 ## V3 product reset
 
@@ -8,14 +8,14 @@ This report has three parts. The first covers the V3 product reset on branch `v3
 
 ### Reproduce the checks
 
-Run on 27 December 2026 in a clean checkout at revision `be25ce9`. Node 20.20.2, npm 10.8.2, Vite 7.3.8, Playwright 1.65.1, Chromium 159.0.8154.6 on Linux.
+Run on 27 December 2026 in a clean checkout at revision `124d544`. Node 20.20.2, npm 10.8.2, Vite 7.3.8, Playwright 1.65.1, Chromium 159.0.8154.6 on Linux.
 
 | Command, in order | Observed result |
 | --- | --- |
 | `npm ci --no-fund --no-audit` | Passed. 209 packages installed from the lock file. |
 | `npm run fixtures` | Snapshot `SYN-2701-2027-01-15-74ixnx`, 8 open signals, 14 replays. Regenerated files matched the committed fixtures (`git status` stayed clean). |
 | `npm test` | 137 passed, 0 failed, 0 skipped. |
-| `npm run build` | Type check and production build passed. One standalone HTML file (`dist/public/index.html`), 1,272,594 bytes, SHA-256 `7e5217eea92138a758b833c9945bb15f9887bfe870a1e6fd7f0af9a9e65490f3`. |
+| `npm run build` | Type check and production build passed. One standalone HTML file (`dist/public/index.html`), 1,272,631 bytes, SHA-256 `06f47925c0aabb3bdc26633499cd9bd6f3393e2503f3a534ebd6f3ec8e83a5fb`. |
 | `npm run test:browser -- --capture` | 41 groups passed, including layout checks at 1440×900, 1280×720, 1024×768 and 390×844. |
 | `npm run test:density` | Passed. Brief visible copy: 108 words at 1440×900 (budget <= 110), 108 at 1280×720, 102 at 390×844; maximum card explanation 20 words (budget <= 20). |
 | `npm run test:browser:v2` | All 14 groups (19 checks) passed against the earlier interface, which now lives under `/v2`. The only change to that suite is a route prefix. A first run failed 21 layout and tab-order assertions because the return bar pushed the earlier screen down by 44 px; the bar was docked into the sidebar and the suite then passed without relaxing an assertion. |
@@ -123,11 +123,13 @@ An independent automated reviewer compared more than 160 screenshots of the buil
 - **Single-user local storage.** Decision records stay in one browser (`ua-signal-hub-v3.json`). Role switching is a view filter, not authentication, and no colleague is notified.
 - **Colleague usability session.** V3 has been reviewed by independent automated first-use reviewers, not yet by real colleagues. A two-role usability session with colleagues is the next milestone.
 
-### Preview and publication status
+### Publication and live checks
 
-- **Public address:** `https://ua-signal-hub.pplx.app/` still serves V2 and was not changed. Replacing it with V3 is the owner's decision.
-- **V3 preview:** the build with SHA-256 `7e5217eea92138a758b833c9945bb15f9887bfe870a1e6fd7f0af9a9e65490f3` was uploaded as a separate private preview. The hosting layer adds its own wrapper script, so the served bytes differ from the build file. The preview was opened in fresh browser sessions at `1440×900` and `390×844`: the brief loaded, a decision was saved, Decisions, Explore and Data & rules opened, and there were no console errors, page errors or horizontal overflow. The preview host refuses browser storage, so a saved decision there lasts until the page is reloaded. The standalone file keeps saved decisions across navigation and reload in the same tab, and a normally hosted copy keeps them in the browser's private file store. The preview is visible only to the owner until the owner shares it.
-- **Source:** branch `v3-product-reset` in the project repository, proposed as a pull request against `main`. It is not merged.
+- **Public address:** V3 was published to [https://ua-signal-hub.pplx.app/](https://ua-signal-hub.pplx.app/) on 27 December 2026, replacing V2 at the same address. Access is public by link, with no account or sign-in. The page carries `noindex,nofollow`.
+- **Published build:** the file built from a clean checkout of revision `124d544` (SHA-256 `06f47925c0aabb3bdc26633499cd9bd6f3393e2503f3a534ebd6f3ec8e83a5fb`, 1,272,631 bytes). The served page is 613 bytes longer because the host's network layer rewrites the maintainer email addresses inside the embedded third-party notices and adds its decoding script; nothing else differs.
+- **Live smoke test:** `npm run test:live -- https://ua-signal-hub.pplx.app/` ran in fresh, signed-out Chromium sessions and passed 22 of 22 checks, 11 at `1440×900` and 11 at `390×844`: load (HTTP 200, no sign-in redirect, `noindex`, title ending "UA Signal Hub V3", badge "V3 · Fictional data"), Brief, decision panel with two what-ifs and reset, local save, Explore, Decisions with the 22 January follow-up, reload persistence (browser private file storage available), direct links including an earlier address and an unknown route, Data & rules scenarios, and hygiene (no console or page errors, no failed requests, no request outside the page's origin, no horizontal overflow).
+- **Rollback:** V2 is preserved as tag `v2.0.0`. A clean build of that tag gives a file with SHA-256 `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99` (950,965 bytes); publishing that file to the same address restores V2. V2 also remains available inside V3 at `#/v2/`.
+- **Private preview:** an earlier private preview of V3 ran on a host that refuses browser storage, so saved decisions there did not survive a reload. The public address does not have that limit.
 - **Public portfolio edition:** a sanitized package is staged locally and has not been published. It needs the owner's explicit clearance on ownership, licence and naming first.
 
 ## V2 UX revision

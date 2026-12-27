@@ -29,6 +29,7 @@ async function waitForSave(p, key) {
       const handle = await root.getFileHandle('ua-signal-hub-v3.json')
       const state = JSON.parse(await (await handle.getFile()).text())
       if (key === 'lens') return state.settings.filters.role === 'ASO'
+      if (key === 'draft') return state.records.some((r) => r.origin === 'local' && r.scopeId === 'ES1')
       if (key === 'reset') return !state.records.length && state.settings.filters.role === 'Sports'
       return state.records.some((r) => r.scopeId === 'ES1' && r.outcome?.verdict === 'improved')
     } catch {
@@ -952,6 +953,60 @@ group(
   },
   { local: true },
 )
+
+for (const [name, local, refuse] of [
+  ['Standalone file', true, false],
+  ['Standalone file with origin storage refused', true, true],
+  ['Preview origin', false, false],
+]) {
+  group(
+    name + ': saved decision survives navigation and reload',
+    async (p) => {
+      const base = p.url()
+      if (refuse) {
+        await p.addInitScript(() => {
+          Object.defineProperty(navigator.storage, 'getDirectory', {
+            value: async () => {
+              throw new DOMException('Origin storage unavailable', 'SecurityError')
+            },
+          })
+        })
+        await p.reload()
+        await ready(p)
+      }
+      const listed = async () => {
+        await p.getByRole('heading', { level: 1, name: 'Decisions', exact: true }).waitFor()
+        assert.equal(p.url(), base + '#/decisions')
+        const titles = await p.locator('.dc-row-title').allInnerTexts()
+        assert.equal(await records(p).count(), 1, 'Expected one ES1 record, saw ' + JSON.stringify(titles))
+        assert.equal(
+          await flat(records(p).locator('.dc-row-title')),
+          'Check the app funnel before changing spend',
+        )
+      }
+      await seed(p)
+      if (!local) await waitForSave(p, 'draft')
+      if (refuse) assert.ok(await p.evaluate(() => Boolean(history.state?.['ua-signal-hub-v3'])))
+      await click(p, 'nav-explore')
+      await id(p, 'explore-search').waitFor()
+      await click(p, 'nav-decisions')
+      await listed()
+      await p.reload()
+      await listed()
+      await p.goBack()
+      await id(p, 'explore-search').waitFor()
+      await p.goBack()
+      await ready(p)
+      await p.reload()
+      await ready(p)
+      await p.goto(base + '#/decisions')
+      await listed()
+      await p.reload()
+      await listed()
+    },
+    { local },
+  )
+}
 
 group(
   'Standalone file: deep links, redirects, history and reload',

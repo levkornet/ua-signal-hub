@@ -47,7 +47,8 @@ function safeHashLocation() {
     current = to
     try {
       if (opts?.replace) history.replaceState(history.state, '', '#' + to)
-      else history.pushState(null, '', '#' + to)
+      // Carry the entry state forward: the tab store keeps saved records there when origin storage is refused.
+      else history.pushState(history.state, '', '#' + to)
     } catch {
       try {
         if (opts?.replace) location.replace('#' + to)

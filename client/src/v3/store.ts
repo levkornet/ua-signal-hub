@@ -73,14 +73,30 @@ async function openDriver(): Promise<Driver> {
   } catch {
     // A file: page can keep navigation state across reloads even when origin storage is unavailable.
     try {
-      const set = (k: string, s: string) =>
-        window.history.replaceState({ ...window.history.state, [k]: s }, '')
+      // Every history entry has its own state, so the latest values are re-applied whenever the entry changes.
+      const kept: Record<string, string> = {}
+      const apply = () => window.history.replaceState({ ...window.history.state, ...kept }, '')
+      const set = (k: string, s: string) => {
+        kept[k] = s
+        apply()
+      }
       window.history.replaceState(window.history.state, '')
+      const carry = () => {
+        try {
+          if (Object.keys(kept).length) apply()
+        } catch {
+          // The route still works from memory.
+        }
+      }
+      window.addEventListener('hashchange', carry)
+      window.addEventListener('popstate', carry)
       return {
         kind: 'tab',
         read: async () => {
           const v = window.history.state?.[storageKey3]
-          return typeof v === 'string' ? v : null
+          if (typeof v !== 'string') return null
+          kept[storageKey3] = v
+          return v
         },
         write: async (s) => set(storageKey3, s),
         backup: async (s) => set(storageKey3 + '-recovery-' + Date.now(), s),

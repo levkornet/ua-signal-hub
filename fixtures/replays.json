@@ -2,7 +2,7 @@
   {
     "mode": "A",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-1ohx953",
+    "snapshot_id": "SYN-2701-2027-01-15-126gqry",
     "signals": [
       {
         "id": "R01:ES:Atlas:Sports:EVENT_A:2027-01-15",
@@ -23,6 +23,12 @@
           "Sports",
           "ASO"
         ],
+        "primary_metric": "Search interest",
+        "current": 145,
+        "reference": 100,
+        "relative_change": 45,
+        "change_pp": null,
+        "comparison_qualified": true,
         "evidence": "Search interest rose from 100 to 145. Store visitors rose 26%.",
         "investigation": "Check the event mapping, search coverage and store dates with ASO. Ask Sports to verify readiness.",
         "components": {
@@ -45,9 +51,9 @@
         "data_kind": "synthetic",
         "evidence_ids": [
           "A-ppc-2027-01-15-7t08yn",
-          "A-social-2027-01-15-1tyv4ro",
+          "A-social-2027-01-15-kjkqs1",
           "A-app-2027-01-15-d733ke",
-          "A-calendar-2027-01-15-uvbl23"
+          "A-calendar-2027-01-15-a9dxi"
         ],
         "baseline_ids": [
           "A-ppc-2027-01-08-a2bw8r",
@@ -58,10 +64,10 @@
           "A-app-2027-01-01-66zyar",
           "A-app-2026-12-25-1814wb0",
           "A-app-2026-12-18-ijrb4u",
-          "A-social-2027-01-08-f7ah7p",
-          "A-social-2027-01-01-1el6udg",
-          "A-social-2026-12-25-1rs7qqd",
-          "A-social-2026-12-18-2jb0qz"
+          "A-social-2027-01-08-nqmw00",
+          "A-social-2027-01-01-1d9bh04",
+          "A-social-2026-12-25-1e7y826",
+          "A-social-2026-12-18-14btvwk"
         ]
       }
     ]
@@ -69,7 +75,7 @@
   {
     "mode": "B",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-5mygez",
+    "snapshot_id": "SYN-2701-2027-01-15-lgab9z",
     "signals": [
       {
         "id": "R02:UK:Northstar:Sports:STORE_PAGE_A:2027-01-15",
@@ -90,6 +96,12 @@
           "PPC",
           "Sports"
         ],
+        "primary_metric": "Page conversion",
+        "current": 20,
+        "reference": 32,
+        "relative_change": -37.5,
+        "change_pp": -12,
+        "comparison_qualified": true,
         "evidence": "Conversion fell from 32% to 20% despite 25% more visitors.",
         "investigation": "Verify the iOS release, page eligibility and technical checks. Compare like-for-like visitors.",
         "components": {
@@ -130,7 +142,7 @@
   {
     "mode": "C",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-m2yeh6",
+    "snapshot_id": "SYN-2701-2027-01-15-orcdql",
     "signals": [
       {
         "id": "R03:DE:Meridian:Gaming:CATEGORY_B:2027-01-15",
@@ -150,6 +162,12 @@
         "support": [
           "PPC"
         ],
+        "primary_metric": "CTR vs baseline",
+        "current": 1,
+        "reference": 1.6,
+        "relative_change": -37.5,
+        "change_pp": -0.6,
+        "comparison_qualified": true,
         "evidence": "Frequency rose from 2× to 3×. CTR fell from 1.6% to 1%.",
         "investigation": "Compare placement mix and the approved visual variants at the same reach grain.",
         "components": {
@@ -190,7 +208,7 @@
   {
     "mode": "D",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-214dwx",
+    "snapshot_id": "SYN-2701-2027-01-15-1pxswov",
     "signals": [
       {
         "id": "R04:ES:Atlas:Gaming:CATEGORY_D:2027-01-15",
@@ -211,6 +229,12 @@
           "Gaming",
           "PPC"
         ],
+        "primary_metric": "Estimated midpoint",
+        "current": 3200,
+        "reference": 2000,
+        "relative_change": 60,
+        "change_pp": null,
+        "comparison_qualified": true,
         "evidence": "The modeled range is 2,800–3,600. Own visitors moved +2%.",
         "investigation": "Verify panel coverage, date and category mapping against the independent visibility observation.",
         "components": {
@@ -256,7 +280,7 @@
   {
     "mode": "E",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-16eo5wf",
+    "snapshot_id": "SYN-2701-2027-01-15-1qek4v6",
     "signals": [
       {
         "id": "R05:UK:Northstar:Gaming:CATEGORY_E:2027-01-15",
@@ -277,6 +301,12 @@
           "Gaming",
           "PPC"
         ],
+        "primary_metric": "Event discrepancy",
+        "current": 28,
+        "reference": 0,
+        "relative_change": null,
+        "change_pp": 28,
+        "comparison_qualified": false,
         "evidence": "72 events in the matched feed vs 100 in BI. CPQE is withheld.",
         "investigation": "Check the mapping and attribution window. Reconcile the mature feeds before relying on CPQE.",
         "components": {
@@ -324,7 +354,7 @@
   {
     "mode": "F",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-14xzcsa",
+    "snapshot_id": "SYN-2701-2027-01-15-14p8k2d",
     "signals": [
       {
         "id": "R06:DE:Meridian:Sports:EVENT_F:2027-01-15",
@@ -346,6 +376,12 @@
           "Measurement",
           "ASO"
         ],
+        "primary_metric": "Search feed age",
+        "current": 60,
+        "reference": 8,
+        "relative_change": 650,
+        "change_pp": null,
+        "comparison_qualified": false,
         "evidence": "The search feed is 60h old. Current search metrics are unavailable.",
         "investigation": "Verify the last complete report and rerun with a fresh snapshot. Do not fill missing values with zero.",
         "components": {
@@ -372,9 +408,9 @@
         "source_version": "1.0.0",
         "data_kind": "synthetic",
         "evidence_ids": [
-          "F-ppc-2027-01-15-1wg6bgj",
+          "F-ppc-2027-01-15-536bh0",
           "F-app-2027-01-15-1t3nmnr",
-          "F-social-2027-01-15-1ofzrpq"
+          "F-social-2027-01-15-1qdblk3"
         ],
         "baseline_ids": [
           "F-ppc-2027-01-08-15o1nvp",
@@ -385,10 +421,10 @@
           "F-app-2027-01-01-4nwr96",
           "F-app-2026-12-25-idx63n",
           "F-app-2026-12-18-he3fel",
-          "F-social-2027-01-08-d6006a",
-          "F-social-2027-01-01-eq60nh",
-          "F-social-2026-12-25-160xm82",
-          "F-social-2026-12-18-93ct74"
+          "F-social-2027-01-08-1hg1pgp",
+          "F-social-2027-01-01-1ox6o8f",
+          "F-social-2026-12-25-1hp9bln",
+          "F-social-2026-12-18-1ufbbfh"
         ]
       }
     ]
@@ -396,7 +432,7 @@
   {
     "mode": "G",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-1i08bbw",
+    "snapshot_id": "SYN-2701-2027-01-15-17kghg9",
     "signals": [
       {
         "id": "R07:ES:Atlas:Sports:BRAND_A:2027-01-15",
@@ -417,6 +453,12 @@
           "Sports",
           "PPC"
         ],
+        "primary_metric": "Social impressions",
+        "current": 112000,
+        "reference": 80000,
+        "relative_change": 40,
+        "change_pp": null,
+        "comparison_qualified": true,
         "evidence": "Exposure +40%, branded search +30%, mature outcomes +2.5%.",
         "investigation": "Draft a matched-period or permitted randomized aggregate test. Pre-register the metric and interference checks.",
         "components": {
@@ -467,7 +509,7 @@
   {
     "mode": "H",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-1tcuzzr",
+    "snapshot_id": "SYN-2701-2027-01-15-1fi95lt",
     "signals": [
       {
         "id": "R08:UK:Northstar:Gaming:PAGE_H:2027-01-15",
@@ -487,6 +529,12 @@
         "support": [
           "Measurement"
         ],
+        "primary_metric": "First-time downloads",
+        "current": 6,
+        "reference": 3,
+        "relative_change": 100,
+        "change_pp": null,
+        "comparison_qualified": false,
         "evidence": "Downloads moved from 3 to 6 on only 25 eligible visitors.",
         "investigation": "Collect more observations only. Recheck after the sample and baseline meet the minimums.",
         "components": {
@@ -527,13 +575,13 @@
   {
     "mode": "I",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-37gfjx",
+    "snapshot_id": "SYN-2701-2027-01-15-17clg3z",
     "signals": []
   },
   {
     "mode": "C2",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-iqh2fc",
+    "snapshot_id": "SYN-2701-2027-01-15-x3pr2e",
     "signals": [
       {
         "id": "R10:DE:Meridian:Gaming:GROUP_C2:2027-01-15",
@@ -553,6 +601,12 @@
         "support": [
           "Measurement"
         ],
+        "primary_metric": "CTR vs baseline",
+        "current": 1.5,
+        "reference": 1,
+        "relative_change": 50,
+        "change_pp": 0.5,
+        "comparison_qualified": true,
         "evidence": "CTR +50% relative, while landing quality fell from 20% to 10%.",
         "investigation": "Check tracking, placement mix and the landing page against the matched reporting cohort.",
         "components": {
@@ -575,17 +629,17 @@
         "data_kind": "synthetic",
         "evidence_ids": [
           "C2-social-2027-01-15-194azdy",
-          "C2-bi-2027-01-15-qxfhuh"
+          "C2-bi-2027-01-15-u42kaw"
         ],
         "baseline_ids": [
           "C2-social-2027-01-08-1msgryf",
           "C2-social-2027-01-01-hptj84",
           "C2-social-2026-12-25-11wsgfj",
           "C2-social-2026-12-18-4jtcm5",
-          "C2-bi-2027-01-08-tvq2ok",
-          "C2-bi-2027-01-01-apxdmg",
-          "C2-bi-2026-12-25-x3xgbq",
-          "C2-bi-2026-12-18-by8dgo"
+          "C2-bi-2027-01-08-1g9e2bz",
+          "C2-bi-2027-01-01-mn9q49",
+          "C2-bi-2026-12-25-7kbrzh",
+          "C2-bi-2026-12-18-9l9prb"
         ]
       }
     ]
@@ -593,7 +647,7 @@
   {
     "mode": "F2",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-17khtfy",
+    "snapshot_id": "SYN-2701-2027-01-15-1n4mhhn",
     "signals": [
       {
         "id": "R06:DE:Meridian:Sports:EVENT_F2:2027-01-15",
@@ -615,6 +669,12 @@
           "Measurement",
           "PPC"
         ],
+        "primary_metric": "Search interest",
+        "current": 130,
+        "reference": 100,
+        "relative_change": 30,
+        "change_pp": null,
+        "comparison_qualified": true,
         "evidence": "Search +30%, iOS visitors −20%. Android unknown.",
         "investigation": "Check release timing, Android coverage and measurement. Do not extrapolate between operating systems.",
         "components": {
@@ -641,7 +701,7 @@
         "source_version": "1.0.0",
         "data_kind": "synthetic",
         "evidence_ids": [
-          "F2-android-2027-01-15-1aur920",
+          "F2-android-2027-01-15-19ix4vr",
           "F2-ppc-2027-01-15-1pwskyq",
           "F2-app-2027-01-15-e6l9uu"
         ],
@@ -665,7 +725,7 @@
   {
     "mode": "H2",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-wyw8ft",
+    "snapshot_id": "SYN-2701-2027-01-15-korprw",
     "signals": [
       {
         "id": "R06:UK:Northstar:Gaming:COHORT_H2:2027-01-15",
@@ -687,6 +747,12 @@
           "PPC",
           "ASO"
         ],
+        "primary_metric": "Verified events",
+        "current": null,
+        "reference": 84,
+        "relative_change": null,
+        "change_pp": null,
+        "comparison_qualified": false,
         "evidence": "Business BI: partial coverage. Dependent comparisons are held.",
         "investigation": "Verify the last complete report and rerun with a fresh snapshot. Do not fill missing values with zero.",
         "components": {
@@ -713,7 +779,7 @@
         "source_version": "1.0.0",
         "data_kind": "synthetic",
         "evidence_ids": [
-          "H2-bi-2027-01-15-gghaoh"
+          "H2-bi-2027-01-15-1icmxvq"
         ],
         "baseline_ids": [
           "H2-bi-2027-01-08-1wv3ctx",
@@ -727,13 +793,77 @@
   {
     "mode": "H2",
     "clock": 14,
-    "snapshot_id": "SYN-2701-2027-01-15-1rkxrth",
-    "signals": []
+    "snapshot_id": "SYN-2701-2027-01-15-1hz9aq5",
+    "signals": [
+      {
+        "id": "R06:UK:Northstar:Gaming:COHORT_H2:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "H2",
+        "market": "UK",
+        "brand": "Northstar",
+        "product": "Gaming",
+        "theme_key": "COHORT_H2",
+        "rule": "R06",
+        "title": "Incomplete cohort",
+        "status": "SUPERSEDED",
+        "queue": "Integrity",
+        "confidence": "BLOCKED",
+        "priority": null,
+        "lead": "Measurement",
+        "support": [
+          "Gaming",
+          "PPC",
+          "ASO"
+        ],
+        "primary_metric": "Verified events",
+        "current": null,
+        "reference": 84,
+        "relative_change": null,
+        "change_pp": null,
+        "comparison_qualified": false,
+        "evidence": "Business BI: partial coverage. Dependent comparisons are held.",
+        "investigation": "Verify the last complete report and rerun with a fresh snapshot. Do not fill missing values with zero.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0,
+          "urgency": 1,
+          "readiness": 0
+        },
+        "hypothesis": "Coverage is incomplete. A missing row does not mean performance fell to zero.",
+        "alternatives": "A late handoff, a suppressed aggregate or source coverage may explain the gap.",
+        "change_criteria": "A fresh, complete and valid replacement can clear the hold. The actual observed values must then qualify on their own.",
+        "expires": "2027-01-18",
+        "blocked_by": [
+          "Business BI: partial coverage"
+        ],
+        "suppressed": [
+          "R07",
+          "R10"
+        ],
+        "observed_at": "2027-01-16T08:00:00.000Z",
+        "as_of": "2027-01-16T08:00:00.000Z",
+        "coverage_state": "partial",
+        "source_id": "rules-R06",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "H2-bi-2027-01-15-1icmxvq"
+        ],
+        "baseline_ids": [
+          "H2-bi-2027-01-08-1wv3ctx",
+          "H2-bi-2027-01-01-x747o3",
+          "H2-bi-2026-12-25-1cw1a7z",
+          "H2-bi-2026-12-18-1nrsv5x"
+        ],
+        "superseded_at": "2027-01-16T14:00:00.000Z",
+        "replacement_id": "H2-bi-2027-01-15-dhuzyo"
+      }
+    ]
   },
   {
     "mode": "baseline",
     "clock": 8,
-    "snapshot_id": "SYN-2701-2027-01-15-y31xsz",
+    "snapshot_id": "SYN-2701-2027-01-15-ueqvb3",
     "signals": []
   }
 ]

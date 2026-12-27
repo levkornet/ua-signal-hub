@@ -32,7 +32,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 const variants: Partial<Record<Case, Case>> = { C: 'C2', F: 'F2', H: 'H2' }
-const descriptions: Record<Case, string> = {
+const descriptions: Partial<Record<Case, string>> = {
   A: 'Do two independent channels still support an event-related change?',
   B: 'Does the visitor increase still hide a conversion problem?',
   C: 'Check whether frequency and response still move in opposite directions.',
@@ -46,7 +46,7 @@ const descriptions: Record<Case, string> = {
   F2: 'The operating systems have different coverage. Never extrapolate the iOS trend.',
   H2: 'Move the observation clock, not the reporting date. Only released evidence is available.',
 }
-const measures: Record<Case, Metric[]> = {
+const measures: Partial<Record<Case, Metric[]>> = {
   A: ['interest', 'visitors', 'conversion', 'ctr'],
   B: ['visitors', 'downloads', 'conversion', 'interest'],
   C: ['frequency', 'ctr', 'interest', 'clicks'],
@@ -453,7 +453,7 @@ function Result({
             </tr>
           </thead>
           <tbody>
-            {measures[id].map((k) => {
+            {(measures[id] ?? []).map((k) => {
               const l = compare(original, day, k),
                 r = compare(h, day, k)
               return (

@@ -5,7 +5,30 @@ export const END = '2027-01-15'
 export const START = '2026-11-21'
 export const VERSION = '1.0.0'
 export const daySchema = z.iso.date()
-export const cases = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'C2', 'F2', 'H2'] as const
+// A to H2 are the original regression scenarios. ES1 to DE2 are the V3 brief pack with varied economics.
+export const cases = [
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'F',
+  'G',
+  'H',
+  'I',
+  'C2',
+  'F2',
+  'H2',
+  'ES1',
+  'ES2',
+  'ES3',
+  'ES4',
+  'UK1',
+  'UK2',
+  'UK3',
+  'DE1',
+  'DE2',
+] as const
 export const markets = ['Spain', 'UK', 'Germany'] as const
 export const products = ['Sports', 'Gaming'] as const
 export const roles = ['Sports', 'Gaming', 'PPC', 'ASO', 'Measurement'] as const
@@ -21,11 +44,14 @@ export const statuses = [
   'Resolved',
   'Expired',
 ] as const
-export const modeSchema = z.enum(['meeting', 'baseline', ...cases])
+// 'brief' is the V3 default pack; 'brief_baseline' is the same pack with no story applied.
+export const modeSchema = z.enum(['meeting', 'baseline', 'brief', 'brief_baseline', ...cases])
 export const qualitySchema = z.enum(['PASS', 'FAIL', 'UNKNOWN'])
 export const coverageSchema = z.enum(['complete', 'partial', 'missing', 'suppressed', 'invalid'])
 export const eventState = z.enum(['Confirmed', 'TBD', 'Planned', 'Cancelled'])
 export type Case = (typeof cases)[number]
+/** The original twelve regression scenarios, in their fixed order. */
+export const legacyCases = cases.slice(0, 12) as readonly Case[]
 export type Mode = z.infer<typeof modeSchema>
 export type Market = (typeof markets)[number]
 export type Product = (typeof products)[number]
@@ -47,6 +73,9 @@ export type Scope = {
   theme: string
   title: string
   family: 'event' | 'brand' | 'category' | 'store' | 'normal'
+  /** V3 only: which scenario pack the scope belongs to, and its cohort or path label. */
+  pack?: 'brief'
+  path?: string
 }
 export const filtersSchema = z.object({
   market: z.enum(['All', ...markets]),
@@ -173,7 +202,32 @@ export type LogIssue = {
   problem: string
   severity: 'Blocked' | 'Notice'
 }
-export type History = { scope: Scope; days: Record<string, Bundle>; superseded: Fact[]; issues: LogIssue[] }
+/** D+7 quality cohort for one scope and report day. A separate aggregate, never joined to individuals. */
+export type QualityRow = {
+  id: string
+  scenario_id: Case
+  data_kind: 'synthetic'
+  source_id: string
+  report_date: string
+  /** The acquisition day of the cohort whose quality check matured on the report day. */
+  cohort_date: string
+  observed_at: string
+  /** Mature eligible acquired cohort. */
+  eligible: N
+  /** Cohort members with the approved quality criterion completed. */
+  completed: N
+  mature: boolean
+  qa: QA
+  definition: string
+  lineage: 'quality'
+}
+export type History = {
+  scope: Scope
+  days: Record<string, Bundle>
+  superseded: Fact[]
+  issues: LogIssue[]
+  quality: Record<string, QualityRow>
+}
 const adjustable = z.number().int().min(0).max(200000)
 export const knobsSchema = z
   .object({
@@ -198,6 +252,11 @@ export const knobsSchema = z
     sample: z.boolean(),
     quality: qualitySchema,
     ppcCoverage: coverageSchema,
+    // V3 business inputs on the report day. Absent means the scenario's own value.
+    spend: z.number().min(0).max(200000),
+    qualityDone: adjustable,
+    qualityBase: adjustable,
+    qualityMature: z.boolean(),
   })
   .partial()
   .strict()

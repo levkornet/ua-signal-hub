@@ -1,0 +1,652 @@
+// Run after a production build. DIST overrides dist/public for isolated checks.
+import assert from 'node:assert/strict'
+import { mkdir, readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { runProduction, sizes, dist, countWords, enforceBudget } from './density.mjs'
+
+const capture = process.argv.includes('--capture')
+const offline = pathToFileURL(resolve(dist, 'index.html')).href
+const id = (p, key) => p.getByTestId(key)
+const click = (p, key) => id(p, key).click()
+const flat = async (l) => (await l.innerText()).replace(/\s+/g, ' ').trim()
+const text = (p, key) => flat(id(p, key))
+const select = (p, key, value) => id(p, key).selectOption(value)
+const btn = (p, name) => p.getByRole('button', { name })
+const panel = (p) => id(p, 'decision-panel')
+const top = (p) => id(p, 'top-decision')
+const kpis = ['kpi-cpa', 'kpi-acquisitions', 'kpi-spend']
+const values = (p) => Promise.all(kpis.map((key) => text(id(p, key), 'kpi-value')))
+const ready = async (p) => {
+  await id(p, 'brief-main').waitFor()
+  await p.evaluate(() => document.fonts.ready)
+}
+// Origin-private writes are asynchronous. Don't race an in-flight write with a reload.
+async function waitForSave(p, key) {
+  await p.waitForFunction(async (key) => {
+    try {
+      const root = await navigator.storage.getDirectory()
+      const handle = await root.getFileHandle('ua-signal-hub-v3.json')
+      const state = JSON.parse(await (await handle.getFile()).text())
+      if (key === 'lens') return state.settings.filters.role === 'ASO'
+      if (key === 'reset') return !state.records.length && state.settings.filters.role === 'Sports'
+      return state.records.some((r) => r.scopeId === 'ES1' && r.outcome?.verdict === 'improved')
+    } catch {
+      return false
+    }
+  }, key)
+}
+const open = async (p, trigger = id(p, 'open-decision')) => {
+  await trigger.click()
+  await panel(p).waitFor()
+}
+const close = async (p) => {
+  await click(p, 'panel-close')
+  await panel(p).waitFor({ state: 'hidden' })
+}
+const records = (p) => p.locator('[data-testid=record-row][data-record-id="BD:ES1:2027-01-15"]')
+async function shot(p, name) {
+  if (!capture) return
+  await mkdir('proof/v3', { recursive: true })
+  await p.mouse.move(1, 1)
+  await p.evaluate(() => document.fonts.ready)
+  if (await id(p, 'toast').isVisible()) await id(p, 'toast').waitFor({ state: 'hidden', timeout: 9000 })
+  await p.screenshot({ path: 'proof/v3/' + name + '.png', animations: 'disabled', caret: 'hide' })
+}
+async function download(p, key) {
+  const [d] = await Promise.all([p.waitForEvent('download'), click(p, key)])
+  assert.equal(await d.failure(), null)
+  const data = await readFile(await d.path(), 'utf8')
+  assert.ok(data.trim().length > 0, 'Empty ' + key)
+  return { data, name: d.suggestedFilename() }
+}
+async function fits(p, checkCards = false) {
+  const issues = await p.evaluate((checkCards) => {
+    const issues = new Set(),
+      width = document.documentElement.clientWidth
+    const describe = (el) => el.dataset?.testid || el.tagName + ':' + el.textContent.trim().slice(0, 35)
+    const visible = (el) =>
+      el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      el.getBoundingClientRect().width > 1
+    const overflow = (el) => {
+      const r = el.getBoundingClientRect()
+      if (r.left < -1 || r.right > width + 1 || (el.clientWidth && el.scrollWidth > el.clientWidth + 1))
+        issues.add('Horizontal overflow ' + describe(el) + ' ' + el.scrollWidth + '/' + el.clientWidth)
+    }
+    for (const el of document.querySelectorAll(
+      'html,body,main,[data-testid=brief-main],[data-testid=scope-tile],[data-testid=signal-row]',
+    ))
+      if (visible(el)) overflow(el)
+    if (!checkCards) return [...issues]
+    const cards =
+      '[data-testid=kpi-cpa],[data-testid=kpi-acquisitions],[data-testid=kpi-spend],[data-testid=top-decision],[data-testid=decision-row]'
+    const fragments = []
+    const iterator = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    while (iterator.nextNode()) {
+      const node = iterator.currentNode,
+        el = node.parentElement
+      if (!node.data.trim() || el.closest('script,style,title,desc,option,.u-sr,.sr-only') || !visible(el))
+        continue
+      const size = parseFloat(getComputedStyle(el).fontSize)
+      if (size < 12) issues.add('Small type ' + size + 'px ' + describe(el))
+      const card = el.closest(cards)
+      if (!card) continue
+      overflow(card)
+      overflow(el)
+      const button = el.closest('button,a,[role=button]')
+      const range = document.createRange()
+      range.setStart(node, node.data.search(/\S/))
+      range.setEnd(node, node.data.trimEnd().length)
+      for (const r of range.getClientRects()) {
+        if (!r.width || !r.height) continue
+        for (const container of [card, button].filter(Boolean)) {
+          const b = container.getBoundingClientRect()
+          if (r.left < b.left - 1 || r.right > b.right + 1 || r.top < b.top - 2 || r.bottom > b.bottom + 2)
+            issues.add('Text outside ' + describe(container) + ': ' + describe(el))
+        }
+        for (const f of fragments)
+          if (
+            Math.min(r.right, f.r.right) - Math.max(r.left, f.r.left) > 1 &&
+            Math.min(r.bottom, f.r.bottom) - Math.max(r.top, f.r.top) > 2
+          )
+            issues.add('Text clash ' + describe(el) + ' / ' + describe(f.el))
+        fragments.push({ r, el })
+      }
+    }
+    return [...issues]
+  }, checkCards)
+  assert.deepEqual(issues, [], p.viewportSize().width + 'px layout')
+}
+async function aboveFold(p, locator, key) {
+  await locator.waitFor()
+  const rect = await locator.boundingBox(),
+    { width, height } = p.viewportSize()
+  assert.ok(
+    rect &&
+      rect.y >= 0 &&
+      rect.y + rect.height <= height + 0.5 &&
+      rect.x >= 0 &&
+      rect.x + rect.width <= width + 0.5,
+    key + ' outside ' + width + 'x' + height + ': ' + JSON.stringify(rect),
+  )
+}
+
+const groups = []
+function group(name, run, options = {}) {
+  groups.push({ name, run, ...options })
+}
+group('Entry point', async (p) => {
+  assert.match(await p.title(), /UA Signal Hub/i)
+  assert.ok(['', '#/'].includes(new URL(p.url()).hash))
+  assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1)
+  assert.match(await flat(p.getByRole('heading', { level: 1 })), /morning brief/i)
+  assert.match(await text(p, 'synthetic-badge'), /synthetic demo/i)
+  assert.equal(await p.getByRole('dialog').count(), 0)
+  assert.equal(await id(p, 'tour-card').count(), 0)
+})
+group('Brief content and density', async (p) => {
+  assert.deepEqual(await values(p), ['€60', '80', '€4,800'])
+  assert.match(await text(p, 'kpi-cpa'), /€45/)
+  assert.match(await text(p, 'kpi-acquisitions'), /\b100\b/)
+  assert.match(await text(p, 'kpi-spend'), /€4,000/)
+  assert.equal(await id(p, 'brief-main').locator('table').count(), 0)
+  assert.equal(await top(p).count(), 1)
+  assert.equal(await id(p, 'decision-row').count(), 2)
+  assert.match(await text(top(p), 'decision-title'), /\w+/)
+  assert.match(await text(top(p), 'next-step'), /\w+/)
+  const n = await id(top(p), 'evidence-chip').count()
+  assert.ok(n >= 1 && n <= 3, 'Expected 1-3 evidence chips')
+  assert.equal(await btn(top(p), /^Open decision$/i).count(), 1)
+  assert.equal(await top(p).locator('button.u-btn-primary').count(), 1)
+  const density = await countWords(p)
+  console.log('Brief words:', density.total, 'above fold:', density.aboveFold)
+  enforceBudget(density)
+})
+for (const [width, height] of sizes) {
+  const label = width + 'x' + height
+  group(
+    'Layout ' + label,
+    async (p) => {
+      await shot(p, '01-brief-' + label)
+      await fits(p, true)
+      assert.equal(await p.evaluate(() => scrollY), 0)
+      const keys = ['decision-title', 'open-decision']
+      if (width === 390) keys.push('next-step')
+      for (const key of keys) await aboveFold(p, id(top(p), key), key)
+      if (width === 1280) {
+        for (const key of kpis) await aboveFold(p, id(id(p, key), 'kpi-value'), key)
+        for (const chip of await id(top(p), 'evidence-chip').all()) await aboveFold(p, chip, 'evidence chip')
+      }
+      if (width === 390) {
+        await open(p)
+        await shot(p, '08-mobile-decision')
+        await fits(p)
+      }
+    },
+    { width, height },
+  )
+}
+
+group('Decision detail and source drill-down', async (p) => {
+  await open(p)
+  for (const key of ['panel-next-step', 'panel-impact', 'panel-evidence', 'panel-checks'])
+    assert.match(await text(p, key), /\w+/)
+  await shot(p, '02-decision-detail')
+  assert.match(await flat(panel(p)), /nobody is notified/i)
+  const source = id(p, 'evidence-source').first()
+  const evidence = await text(p, 'panel-evidence')
+  await source.click()
+  assert.notEqual(await text(p, 'panel-evidence'), evidence)
+  assert.match(await text(p, 'panel-evidence'), /source rows \([1-9]|trend .*\d{4}-\d\d-\d\d/i)
+})
+group('Local save and clipboard', async (p, requests) => {
+  const before = requests.length
+  await open(p)
+  assert.match(await flat(panel(p)), /nobody is notified/i)
+  await click(p, 'copy-handoff')
+  const handoff = (await id(p, 'handoff-preview').innerText()).trim()
+  const words = handoff.split(/\s+/).length
+  assert.ok(words >= 40 && words <= 80, 'Handoff length ' + words)
+  await btn(p, /^Copy text$/i).click()
+  await p.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, handoff)
+  assert.match(await text(p, 'save-decision'), /Save local decision/i)
+  await saveDraft(p)
+  await close(p)
+  await click(p, 'nav-decisions')
+  await records(p).first().waitFor()
+  assert.equal(await records(p).count(), 1)
+  await click(p, 'nav-brief')
+  await open(p)
+  await click(p, 'save-decision')
+  await close(p)
+  await click(p, 'nav-decisions')
+  await records(p).first().waitFor()
+  assert.equal(await records(p).count(), 1)
+  assert.deepEqual(requests.slice(before), [], 'Unexpected traffic during local actions')
+})
+
+async function saveDraft(p) {
+  await click(p, 'save-decision')
+  await id(p, 'save-decision')
+    .filter({ hasText: /update/i })
+    .waitFor()
+}
+async function seed(p) {
+  await open(p)
+  await saveDraft(p)
+  await close(p)
+}
+group('What-if: count-only, full fix and reset', async (p) => {
+  const hold = id(p, 'decision-row').filter({ hasText: /measurement hold/i })
+  await open(p, hold)
+  const original = await text(p, 'panel-impact')
+  await click(panel(p), 'whatif-web-count')
+  await id(panel(p), 'whatif-banner').waitFor()
+  assert.match(await flat(panel(p)), /measurement hold/i)
+  assert.doesNotMatch(await text(p, 'panel-impact'), /€36\b/)
+  await click(panel(p), 'whatif-web-fix')
+  await id(panel(p), 'whatif-banner').waitFor()
+  assert.match(await flat(panel(p)), /€36\b/)
+  await shot(p, '03-what-if')
+  await click(panel(p), 'whatif-reset')
+  assert.equal(await text(p, 'panel-impact'), original)
+  assert.equal(await id(p, 'whatif-banner').count(), 0)
+})
+group('What-if: cost change preserves saved record', async (p) => {
+  await seed(p)
+  async function savedRecords() {
+    await click(p, 'nav-data')
+    await tab(p, 'data')
+    return JSON.parse((await download(p, 'export-brief')).data).records
+  }
+  const saved = await savedRecords()
+  assert.equal(saved.filter((r) => r.origin === 'local').length, 1)
+  await click(p, 'nav-brief')
+  await open(p)
+  const original = await text(p, 'panel-impact')
+  assert.match(original, /€60\b/)
+  await panel(p).locator('button[data-testid^="whatif-"]').first().click()
+  await id(panel(p), 'whatif-banner').waitFor()
+  assert.notEqual(await text(p, 'panel-impact'), original)
+  await close(p)
+  assert.deepEqual(await savedRecords(), saved)
+  await tab(p, 'scenarios')
+  await click(p, 'reset-whatifs')
+  await click(p, 'nav-brief')
+  assert.deepEqual(await values(p), ['€60', '80', '€4,800'])
+  await open(p)
+  assert.equal(await text(p, 'panel-impact'), original)
+})
+group('Lens, team scope, filters and reload', async (p) => {
+  const step = () => text(top(p), 'next-step')
+  const before = await step(),
+    numbers = await values(p)
+  await select(p, 'lens-select', 'ASO')
+  const after = await step()
+  assert.notEqual(after, before)
+  assert.deepEqual(await values(p), numbers)
+  await waitForSave(p, 'lens')
+  await p.reload()
+  await ready(p)
+  assert.equal(await id(p, 'lens-select').inputValue(), 'ASO')
+  assert.equal(await step(), after)
+  await click(p, 'clear-filters')
+  for (const key of ['lens-select', 'market-select', 'product-select'])
+    assert.equal(await id(p, key).inputValue(), 'All')
+  const tiles = id(p, 'kpi-scope')
+  assert.equal(await tiles.count(), 3)
+  for (const tile of await tiles.all()) {
+    assert.match(await flat(tile), /Spain|UK|Germany/)
+    assert.match(await flat(tile), /App path|Web path|Event theme/i)
+    assert.match(await text(tile, 'kpi-value'), /€|N\/A/)
+  }
+  const team = await text(p, 'brief-main')
+  assert.match(team, /Spain|UK|Germany/)
+  assert.match(team, /App path|Web path|Event theme/i)
+  assert.doesNotMatch(team, /\b(total|aggregate|combined)\b/i)
+  await select(p, 'market-select', 'UK')
+  await select(p, 'product-select', 'Gaming')
+  assert.match(await text(p, 'brief-main'), /€80\b/)
+  await click(p, 'nav-data')
+  await tab(p, 'scenarios')
+  await reset(p, true)
+  await click(p, 'nav-brief')
+  assert.equal(await step(), before)
+  assert.deepEqual(await values(p), numbers)
+  assert.equal(await id(p, 'market-select').inputValue(), 'Spain')
+  assert.equal(await id(p, 'product-select').inputValue(), 'Sports')
+})
+group('Explore search, tiles and mobile', async (p) => {
+  await click(p, 'nav-explore')
+  const tiles = id(p, 'scope-tile'),
+    rows = id(p, 'signal-row')
+  await tiles.first().waitFor()
+  await rows.first().waitFor()
+  await shot(p, '04-explore')
+  const n = await tiles.count(),
+    m = await rows.count()
+  const search = id(p, 'explore-search')
+  await search.fill('Web')
+  assert.ok((await tiles.count()) > 0 && (await tiles.count()) < n, 'Search should narrow scopes')
+  assert.ok((await rows.count()) > 0 && (await rows.count()) < m, 'Search should narrow signals')
+  await search.clear()
+  assert.equal(await rows.count(), m)
+  await open(p, tiles.filter({ hasText: /Spain.*Sports.*App path/i }).first())
+  await close(p)
+  await p.setViewportSize({ width: 390, height: 844 })
+  await fits(p)
+})
+group('Explore sorting', async (p) => {
+  const rows = id(p, 'signal-row')
+  // Default Spain/Sports already happens to be alphabetic and highest cost first.
+  // Include other countries so those comparisons exercise a real reorder.
+  await select(p, 'lens-select', 'All')
+  await select(p, 'market-select', 'All')
+  await select(p, 'product-select', 'All')
+  await click(p, 'nav-explore')
+  await rows.first().waitFor()
+  const order = () => rows.evaluateAll((els) => els.map((el) => el.dataset.decisionId))
+  await click(p, 'sort-cost')
+  const sorted = await order()
+  await click(p, 'sort-scope')
+  assert.notDeepEqual(await order(), sorted)
+  assert.deepEqual((await order()).sort(), sorted.sort())
+})
+group('Decisions, review, reopen and measured follow-up', async (p) => {
+  await seed(p)
+  await click(p, 'nav-decisions')
+  const row = records(p)
+  assert.match(await flat(row), /local draft/i)
+  assert.equal(await records(id(p, 'group-open')).count(), 1)
+  const expand = () => row.locator('button[aria-expanded=false]').click()
+  await expand()
+  assert.match(await flat(p.locator('main')), /not measured/i)
+  await btn(p, /^mark as open$/i).click()
+  assert.doesNotMatch(await flat(row), /local draft/i)
+  await btn(row, /^mark reviewed$/i).click()
+  await records(id(p, 'group-reviewed')).waitFor()
+  assert.match(await flat(row), /not measured/i)
+  await btn(row, /^reopen$/i).click()
+  await records(id(p, 'group-open')).waitFor()
+  await click(row, 'load-followup')
+  const verdict = await text(row, 'outcome-verdict')
+  assert.match(verdict, /improved/i)
+  assert.match(verdict, /before/i)
+  assert.match(verdict, /after/i)
+  const costs = await id(p, 'outcome-verdict').locator('tbody tr').first().locator('td').allInnerTexts()
+  assert.match(costs[0], /^€60\b/)
+  assert.match(costs[1], /^€46\b/)
+  assert.notEqual(costs[0], costs[1])
+  if (capture) {
+    await p.evaluate(() => scrollTo(0, 0))
+    const height = await id(row, 'outcome-verdict').evaluate(
+      (el) => Math.ceil(el.getBoundingClientRect().bottom) + 36,
+    )
+    await p.setViewportSize({ width: 1440, height: Math.max(900, height) })
+  }
+  await shot(p, '05-decisions-follow-up')
+  await waitForSave(p, 'measurement')
+  await p.reload()
+  await row.waitFor()
+  assert.equal(await row.count(), 1)
+  await expand()
+  assert.equal(await text(row, 'outcome-verdict'), verdict)
+})
+const tab = (p, key) => click(p, 'dr-tab-' + key)
+group('Source status and quiet day', async (p) => {
+  await click(p, 'nav-data')
+  assert.match(await text(p, 'source-status'), /hold/i)
+  await shot(p, '06-data-rules')
+  await tab(p, 'scenarios')
+  await select(p, 'scenario-select', 'brief_baseline')
+  await click(p, 'nav-brief')
+  await id(p, 'empty-brief').waitFor()
+  assert.equal(await top(p).count(), 0)
+  assert.equal(await id(p, 'decision-row').count(), 0)
+  assert.equal(await id(p, 'open-decision').count(), 0)
+  await shot(p, '07-quiet-day')
+})
+group('Read clock: late evidence and rewind', async (p) => {
+  await click(p, 'nav-data')
+  await tab(p, 'scenarios')
+  await select(p, 'scenario-select', 'H2')
+  const read = async (hour) => {
+    await select(p, 'clock-select', hour)
+    await click(p, 'nav-brief')
+    await ready(p)
+    const status = await text(p, 'brief-main')
+    const cpa = await text(id(p, 'kpi-cpa'), 'kpi-value')
+    if (hour === '8') {
+      assert.equal(cpa, 'N/A')
+      assert.match(status, /measurement hold/i)
+      assert.match(status, /unknown|pending|not (?:yet |in |available)|late|waiting|missing/i)
+      assert.doesNotMatch(status, /efficiency risk|cost increase|€47\.62|\b84\b/i)
+    } else {
+      assert.equal(cpa, '€47.62')
+      assert.equal(await text(id(p, 'kpi-acquisitions'), 'kpi-value'), '84')
+      assert.doesNotMatch(status, /measurement hold/i)
+    }
+    await click(p, 'nav-data')
+    await tab(p, 'scenarios')
+    return status
+  }
+  const early = await read('8')
+  assert.match(early, /late|hold|pending/i)
+  assert.doesNotMatch(early, /\b84\b/)
+  const later = await read('14')
+  assert.notEqual(later, early)
+  assert.equal(await read('8'), early)
+})
+group('KPI export and provenance', async (p) => {
+  await click(p, 'nav-data')
+  await tab(p, 'data')
+  const brief = JSON.parse((await download(p, 'export-brief')).data)
+  assert.equal(brief.data_kind, 'synthetic')
+  assert.equal(brief.model.focus.scope.id, 'ES1')
+  for (const scope of brief.model.scopes) {
+    for (const key of ['cpa', 'acquisitions', 'spend', 'quality']) {
+      const kpi = scope[key]
+      if (kpi.status === 'unavailable') {
+        assert.equal(kpi.value, null)
+        assert.ok(kpi.reason.trim(), scope.scope.id + ' ' + key + ' missing unavailable reason')
+        continue
+      }
+      const meta = kpi.provenance
+      assert.equal(meta.scopeId, scope.scope.id)
+      assert.equal(meta.reportDate, brief.model.reportDate)
+      assert.ok(meta.definition.trim() && meta.formula.trim() && meta.period.trim())
+      assert.ok(meta.sourceIds.length > 0)
+    }
+  }
+})
+group('Tables and validated sample import', async (p) => {
+  await click(p, 'nav-data')
+  await tab(p, 'data')
+  const json = await download(p, 'export-json')
+  assert.ok(JSON.parse(json.data).tables.source_health.length > 0)
+  const csv = await download(p, 'export-csv')
+  assert.match(csv.data, /,.+\r?\n.+,/)
+  await tab(p, 'import')
+  await id(p, 'import-sample').waitFor()
+  const sample = await download(p, 'import-download')
+  const upload = async (data) => {
+    await id(p, 'import-file').setInputFiles({
+      name: sample.name,
+      mimeType: 'application/json',
+      buffer: Buffer.from(data),
+    })
+  }
+  await upload(sample.data)
+  await id(p, 'import-ok').waitFor()
+  assert.ok(await id(p, 'import-apply').isEnabled())
+  await click(p, 'import-apply')
+  await upload('{"data_kind":"invalid"}')
+  assert.match(await text(p, 'import-errors'), /\w+/)
+  assert.ok(!(await id(p, 'import-apply').isVisible()) || (await id(p, 'import-apply').isDisabled()))
+})
+group('Workbench and confirmed reset', async (p) => {
+  await seed(p)
+  await click(p, 'nav-data')
+  await tab(p, 'scenarios')
+  await click(p, 'open-workbench')
+  await id(p, 'workbench-bar').waitFor()
+  assert.match(p.url(), /#\/v2\//)
+  await p.locator('main h1').first().waitFor()
+  assert.match(await text(p, 'workbench-back'), /back to brief/i)
+  await click(p, 'workbench-back')
+  await ready(p)
+  await click(p, 'nav-data')
+  await tab(p, 'scenarios')
+  await reset(p, false)
+  await click(p, 'nav-decisions')
+  await records(p).waitFor()
+  await click(p, 'nav-data')
+  await tab(p, 'scenarios')
+  await reset(p, true)
+  await click(p, 'nav-decisions')
+  await id(p, 'empty-decisions').waitFor()
+  assert.equal(await records(p).count(), 0)
+  await waitForSave(p, 'reset')
+  await p.reload()
+  await id(p, 'empty-decisions').waitFor()
+})
+async function reset(p, accept) {
+  const dialog = p.waitForEvent('dialog').then(async (d) => {
+    const type = d.type()
+    if (accept) await d.accept()
+    else await d.dismiss()
+    assert.equal(type, 'confirm')
+  })
+  await Promise.all([dialog, click(p, 'reset-all')])
+}
+group('Legacy addresses', async (p, _, url) => {
+  for (const [from, to, key] of [
+    ['today', '', 'brief-main'],
+    ['signals', 'explore', 'explore-search'],
+    ['market', 'explore', 'explore-search'],
+    ['channels', 'explore', 'explore-search'],
+    ['matrix', 'explore', 'explore-search'],
+    ['actions', 'decisions', 'group-open'],
+    ['lab', 'data/scenarios', 'scenario-select'],
+  ]) {
+    await p.goto(url + '#/' + from)
+    await p.waitForFunction((path) => (location.hash || '#/') === '#/' + path, to)
+    await id(p, key).waitFor()
+  }
+})
+group('Keyboard order, visible focus, trap and Escape', async (p) => {
+  const press = (key) => p.keyboard.press(key)
+  const active = () => p.evaluate(() => document.activeElement?.dataset.testid)
+  const order = []
+  for (let i = 0; i < 40 && order.filter((k) => k === 'decision-row').length < 2; i++) {
+    await press('Tab')
+    const key = await active()
+    if (!key) continue
+    order.push(key)
+    const focus = await p.evaluate(() => {
+      const style = getComputedStyle(document.activeElement)
+      return (
+        (style.outlineStyle !== 'none' &&
+          parseFloat(style.outlineWidth) > 0 &&
+          style.outlineColor !== 'rgba(0, 0, 0, 0)') ||
+        style.boxShadow !== 'none'
+      )
+    })
+    assert.ok(focus, 'No visible focus indicator on ' + key)
+    if (key === 'open-decision') {
+      await press('Enter')
+      await panel(p).waitFor()
+      const inside = () => panel(p).evaluate((el) => el.contains(document.activeElement))
+      assert.ok(await inside())
+      for (const stroke of ['Shift+Tab', 'Tab', ...Array(20).fill('Tab')]) {
+        await press(stroke)
+        assert.ok(await inside(), 'Focus escaped decision dialog')
+      }
+      await press('Escape')
+      await panel(p).waitFor({ state: 'hidden' })
+      assert.equal(await active(), key)
+    }
+  }
+  for (const k of [
+    'nav-brief',
+    'nav-explore',
+    'nav-decisions',
+    'lens-select',
+    'open-decision',
+    'decision-row',
+  ])
+    assert.ok(order.includes(k), k + ' not in ' + order)
+  assert.ok(order.indexOf('nav-brief') < order.indexOf('open-decision'))
+  assert.ok(order.indexOf('lens-select') < order.indexOf('open-decision'))
+  assert.ok(order.indexOf('open-decision') < order.indexOf('decision-row'))
+  assert.equal(order.filter((k) => k === 'decision-row').length, 2)
+})
+group(
+  'Standalone file: offline save in this tab',
+  async (p, requests) => {
+    assert.equal(p.url(), offline)
+    assert.deepEqual(await values(p), ['€60', '80', '€4,800'])
+    await seed(p)
+    await click(p, 'nav-decisions')
+    await records(p).waitFor()
+    assert.equal(await records(p).count(), 1)
+    assert.deepEqual(requests, [offline])
+  },
+  { local: true },
+)
+
+await runProduction(async (browser, url) => {
+  const failures = []
+  for (const { name, run, width = 1440, height = 900, local = false } of groups) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      reducedMotion: 'reduce',
+      isMobile: width < 768,
+      hasTouch: width < 768,
+      offline: local,
+    })
+    const errors = [],
+      requests = []
+    try {
+      if (!local)
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin })
+      context.on('request', (req) => {
+        const target = req.url()
+        requests.push(target)
+        if (local ? target !== offline : new URL(target).origin !== new URL(url).origin)
+          errors.push('Unexpected request ' + target.slice(0, 150))
+      })
+      context.on('page', (page) => {
+        page.on('console', (msg) => {
+          if (['warning', 'error'].includes(msg.type())) errors.push(msg.text())
+        })
+        page.on('pageerror', (error) => errors.push(error.message))
+        page.on('websocket', (socket) => errors.push('Unexpected socket ' + socket.url()))
+      })
+      const p = await context.newPage()
+      p.setDefaultTimeout(Number(process.env.TEST_TIMEOUT || 5000))
+      await p.goto(local ? offline : url)
+      await ready(p)
+      await run(p, requests, url)
+    } catch (error) {
+      errors.push(error.stack)
+    } finally {
+      await context.close()
+    }
+    if (errors.length) {
+      failures.push(name)
+      console.error('FAIL', name, errors.join('\n'))
+    } else console.log('PASS', name)
+  }
+  console.log(
+    groups.length -
+      failures.length +
+      '/' +
+      groups.length +
+      ' passed in Chromium ' +
+      browser.version() +
+      '. Failed: ' +
+      (failures.join(', ') || 'none'),
+  )
+  if (failures.length) process.exitCode = 1
+})

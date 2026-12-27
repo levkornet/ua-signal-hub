@@ -1,0 +1,643 @@
+import { useState } from 'react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Ban,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Copy,
+  ExternalLink,
+  FileText,
+  HelpCircle,
+  RotateCcw,
+  Sparkles,
+  XCircle,
+} from 'lucide-react'
+import type { Role } from '@shared/schema'
+import {
+  canMove,
+  evidenceChanged,
+  reportsFor,
+  type DecisionRecord,
+  type FollowUpReport,
+  type MeasuredOutcome,
+  type Tone,
+  type Verdict,
+} from '@shared/v3'
+import { useV3 } from './ctx'
+import { PageHeader } from './Shell'
+import { Button, Card, Chip, Empty, euro, num, pct } from './ui'
+import './decisions.css'
+
+const ROLE_LABELS: Record<Role, string> = {
+  Sports: 'Sports social',
+  Gaming: 'Gaming social',
+  PPC: 'PPC',
+  ASO: 'ASO',
+  Measurement: 'Measurement',
+}
+
+const VERDICT_META: Record<Verdict, { label: string; tone: Tone }> = {
+  improved: { label: 'Improved', tone: 'good' },
+  worsened: { label: 'Worsened', tone: 'bad' },
+  inconclusive: { label: 'Inconclusive', tone: 'warn' },
+  blocked: { label: 'Blocked', tone: 'bad' },
+}
+
+const QUALITY_STATE_LABELS: Record<MeasuredOutcome['qualityState'], string> = {
+  held: 'Held steady',
+  improved: 'Improved',
+  declined: 'Declined',
+  unknown: 'Unknown',
+}
+
+const CONFIDENCE_LABELS: Record<MeasuredOutcome['confidence'], string> = {
+  high: 'High confidence',
+  medium: 'Medium confidence',
+  low: 'Low confidence',
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function fmtDay(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!m) return iso
+  const day = Number(m[3])
+  const month = MONTHS[Number(m[2]) - 1] ?? m[2]
+  return `${day} ${month}`
+}
+
+function fmtTimestamp(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso)
+  if (!m) return fmtDay(iso)
+  const day = Number(m[3])
+  const month = MONTHS[Number(m[2]) - 1] ?? m[2]
+  return `${day} ${month}, ${m[4]}:${m[5]}`
+}
+
+function readDateIso(reportDate: string, firstAsOf?: string): string {
+  if (firstAsOf && /^\d{4}-\d{2}-\d{2}/.test(firstAsOf)) {
+    return firstAsOf.slice(0, 10)
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(reportDate)
+  if (!m) return reportDate
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1))
+  return d.toISOString().slice(0, 10)
+}
+
+function isOverdue(record: DecisionRecord, readDate: string): boolean {
+  if (record.state !== 'draft' && record.state !== 'open') return false
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(record.due) || !/^\d{4}-\d{2}-\d{2}$/.test(readDate)) return false
+  return record.due < readDate
+}
+
+function statusOf(record: DecisionRecord): { label: string; tone: Tone; kind: string } {
+  if (record.state === 'dismissed') return { label: 'Dismissed', tone: 'neutral', kind: 'dismissed' }
+  if (record.outcome) {
+    const v = VERDICT_META[record.outcome.verdict]
+    return { label: v.label, tone: v.tone, kind: record.outcome.verdict }
+  }
+  if (record.state === 'draft') return { label: 'Local draft', tone: 'warn', kind: 'draft' }
+  if (record.state === 'open') return { label: 'Open', tone: 'neutral', kind: 'open' }
+  return { label: 'Not measured', tone: 'neutral', kind: 'unmeasured' }
+}
+
+function RecordStatusIcon({ kind }: { kind: string }) {
+  const props = { size: 13, strokeWidth: 2.1, 'aria-hidden': true as const }
+  switch (kind) {
+    case 'improved':
+      return <CheckCircle2 {...props} />
+    case 'worsened':
+      return <AlertTriangle {...props} />
+    case 'inconclusive':
+      return <HelpCircle {...props} />
+    case 'blocked':
+      return <Ban {...props} />
+    case 'dismissed':
+      return <XCircle {...props} />
+    case 'draft':
+      return <FileText {...props} />
+    case 'open':
+      return <Clock {...props} />
+    case 'unmeasured':
+      return <HelpCircle {...props} />
+    default:
+      return <Clock {...props} />
+  }
+}
+
+function loadLabel(report: FollowUpReport): string {
+  const text = report.label.trim()
+  if (!text) return 'Load synthetic follow-up report'
+  return `Load ${text.charAt(0).toLowerCase() + text.slice(1)}`
+}
+
+function buildSummary(record: DecisionRecord): string {
+  const status = statusOf(record).label
+  const lines = [
+    `${record.title} (${record.scopeLabel})`,
+    `Status: ${status}. Owner: ${ROLE_LABELS[record.ownerRole]}. Due: ${fmtDay(record.due)}.`,
+    `Next step: ${record.nextStep}`,
+  ]
+  if (record.note.trim()) lines.push(`Note: ${record.note.trim()}`)
+  if (record.outcome) {
+    const o = record.outcome
+    lines.push(
+      `Measured outcome (${VERDICT_META[o.verdict].label}): ${o.reason} ` +
+        `Cost / acquisition ${euro(o.before.cpa)} -> ${euro(o.after.cpa)}; ` +
+        `verified acquisitions ${num(o.before.acquisitions)} -> ${num(o.after.acquisitions)}; ` +
+        `matched spend ${euro(o.before.spend)} -> ${euro(o.after.spend)}; ` +
+        `quality ${pct(o.before.quality)} -> ${pct(o.after.quality)}. ` +
+        `Source: ${o.reportLabel} (${fmtDay(o.reportDate)}), ${CONFIDENCE_LABELS[o.confidence].toLowerCase()}.`,
+    )
+  } else {
+    lines.push('Outcome: Not measured yet.')
+  }
+  lines.push('Saved in this browser only; nobody is notified.')
+  return lines.join('\n')
+}
+
+function learningSummary(records: DecisionRecord[]): string {
+  const counts: Record<Verdict, number> = {
+    improved: 0,
+    worsened: 0,
+    inconclusive: 0,
+    blocked: 0,
+  }
+  let total = 0
+  for (const r of records) {
+    if (r.outcome) {
+      counts[r.outcome.verdict] += 1
+      total += 1
+    }
+  }
+  if (total === 0) return 'Learning: no measured results yet.'
+  const parts: string[] = []
+  if (counts.improved > 0) parts.push(`${counts.improved} improved`)
+  if (counts.worsened > 0) parts.push(`${counts.worsened} worsened`)
+  if (counts.inconclusive > 0) parts.push(`${counts.inconclusive} inconclusive`)
+  if (counts.blocked > 0) parts.push(`${counts.blocked} blocked`)
+  return `Learning: ${parts.join(' · ')}`
+}
+
+function OutcomeBlock({ outcome }: { outcome: MeasuredOutcome }) {
+  const v = VERDICT_META[outcome.verdict]
+  const showControl = outcome.comparison === 'comparable_control' && outcome.control !== null
+  const rows: { label: string; before: string; after: string; control: string }[] = [
+    {
+      label: 'Cost / acquisition',
+      before: euro(outcome.before.cpa),
+      after: euro(outcome.after.cpa),
+      control: outcome.control ? euro(outcome.control.cpa) : 'N/A',
+    },
+    {
+      label: 'Verified acquisitions',
+      before: num(outcome.before.acquisitions),
+      after: num(outcome.after.acquisitions),
+      control: outcome.control ? num(outcome.control.acquisitions) : 'N/A',
+    },
+    {
+      label: 'Matched spend',
+      before: euro(outcome.before.spend),
+      after: euro(outcome.after.spend),
+      control: outcome.control ? euro(outcome.control.spend) : 'N/A',
+    },
+    {
+      label: 'Quality rate',
+      before: pct(outcome.before.quality),
+      after: pct(outcome.after.quality),
+      control: outcome.control ? pct(outcome.control.quality) : 'N/A',
+    },
+  ]
+
+  const comparisonLabel =
+    outcome.comparison === 'comparable_control' ? 'comparable control' : 'vs previous state'
+  const basisLabel = outcome.basis === 'test_result' ? 'Test result' : 'Follow-up report'
+
+  return (
+    <div className={`dc-outcome dc-outcome--${v.tone}`} data-testid="outcome-verdict">
+      <div className="dc-outcome-head">
+        <span className={`dc-verdict dc-verdict--${v.tone}`}>
+          <RecordStatusIcon kind={outcome.verdict} />
+          <span>{v.label}</span>
+        </span>
+        <p className="dc-outcome-reason">{outcome.reason}</p>
+      </div>
+
+      <div className="dc-table-wrap">
+        <table className="dc-table">
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              <th scope="col">Before</th>
+              <th scope="col">After</th>
+              {showControl && <th scope="col">Control</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <th scope="row">{row.label}</th>
+                <td>{row.before}</td>
+                <td className="dc-table-after">{row.after}</td>
+                {showControl && <td>{row.control}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <dl className="dc-facts">
+        <div>
+          <dt>Volume</dt>
+          <dd>{num(outcome.volume)} mature verified acquisitions</dd>
+        </div>
+        <div>
+          <dt>Materiality threshold</dt>
+          <dd>
+            {outcome.materiality.threshold} ({outcome.materiality.met ? 'Met' : 'Not met'})
+          </dd>
+        </div>
+        <div>
+          <dt>Quality</dt>
+          <dd>{QUALITY_STATE_LABELS[outcome.qualityState]}</dd>
+        </div>
+        <div>
+          <dt>Confidence</dt>
+          <dd>{CONFIDENCE_LABELS[outcome.confidence]}</dd>
+        </div>
+        <div>
+          <dt>Source report</dt>
+          <dd>
+            {outcome.reportLabel.includes(fmtDay(outcome.reportDate))
+              ? outcome.reportLabel
+              : `${outcome.reportLabel} (${fmtDay(outcome.reportDate)})`}{' '}
+            · {basisLabel}, {comparisonLabel}
+          </dd>
+        </div>
+        <div>
+          <dt>Formula</dt>
+          <dd className="dc-formula">{outcome.formula}</dd>
+        </div>
+      </dl>
+
+      {outcome.limitations.length > 0 && (
+        <div className="dc-limitations">
+          <span className="dc-sublabel">Limitations</span>
+          <ul>
+            {outcome.limitations.map((item, idx) => (
+              <li key={idx}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface RecordCardProps {
+  record: DecisionRecord
+  readDate: string
+  expanded: boolean
+  onToggle: () => void
+  availableReports: FollowUpReport[]
+  inCurrentBrief: boolean
+  staleEvidence: boolean
+  onLoadFollowUp: (reportId: string) => void
+  onTransition: (to: DecisionRecord['state'] | 'reopen') => void
+  onOpenDecision: () => void
+  onCopySummary: () => void
+}
+
+function RecordCard({
+  record,
+  readDate,
+  expanded,
+  onToggle,
+  availableReports,
+  inCurrentBrief,
+  staleEvidence,
+  onLoadFollowUp,
+  onTransition,
+  onOpenDecision,
+  onCopySummary,
+}: RecordCardProps) {
+  const status = statusOf(record)
+  const overdue = isOverdue(record, readDate)
+  const hasFollowUp = availableReports.length > 0
+  const allowOpen = canMove(record.state, 'open')
+  const allowReviewed = canMove(record.state, 'reviewed')
+  const allowDismissed = canMove(record.state, 'dismissed')
+  const allowReopen = canMove(record.state, 'reopen')
+
+  return (
+    <Card
+      as="article"
+      className={`dc-card${expanded ? ' dc-card--open' : ''}`}
+      testid="record-row"
+      data-record-id={record.id}
+    >
+      <button type="button" className="dc-row-toggle" aria-expanded={expanded} onClick={onToggle}>
+        <span className="dc-row-chevron" aria-hidden="true">
+          {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        </span>
+
+        <span className="dc-row-main">
+          <span className="dc-row-top">
+            <span className="dc-row-title">{record.title}</span>
+            {record.origin === 'sample' && <span className="dc-example">Example</span>}
+          </span>
+          <span className="dc-row-meta">
+            <span>{record.scopeLabel}</span>
+            <span className="dc-dot" aria-hidden="true">
+              ·
+            </span>
+            <span>{ROLE_LABELS[record.ownerRole]}</span>
+            <span className="dc-dot" aria-hidden="true">
+              ·
+            </span>
+            <span className={overdue ? 'dc-overdue' : undefined}>
+              {overdue ? `Overdue · due ${fmtDay(record.due)}` : `Due ${fmtDay(record.due)}`}
+            </span>
+          </span>
+          <span className="dc-row-step">{record.nextStep}</span>
+        </span>
+
+        <span className="dc-row-status">
+          <Chip tone={status.tone} icon={<RecordStatusIcon kind={status.kind} />}>
+            {status.label}
+          </Chip>
+        </span>
+      </button>
+
+      {hasFollowUp && !expanded && (
+        <div className="dc-followup-strip">
+          {availableReports.map((rep) => (
+            <Button
+              key={rep.id}
+              variant="primary"
+              size="sm"
+              icon={<Sparkles size={14} aria-hidden="true" />}
+              data-testid="load-followup"
+              onClick={() => onLoadFollowUp(rep.id)}
+            >
+              {loadLabel(rep)}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {expanded && (
+        <div className="dc-detail">
+          <div className="dc-section">
+            <h3 className="dc-section-title">Next step</h3>
+            <p className="dc-text">{record.nextStep}</p>
+            {staleEvidence && <p className="dc-stale">Evidence changed since this record was saved.</p>}
+            {record.partners.length > 0 && (
+              <p className="dc-muted-line">
+                Partners: {record.partners.map((p) => ROLE_LABELS[p]).join(', ')}
+              </p>
+            )}
+            {record.note.trim().length > 0 && (
+              <div className="dc-note">
+                <span className="dc-sublabel">Saved note</span>
+                <p className="dc-text">{record.note}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="dc-section">
+            <div className="dc-section-head">
+              <h3 className="dc-section-title">Measurement plan</h3>
+              <span className="dc-proposed">Proposed</span>
+            </div>
+            <dl className="dc-plan">
+              <div>
+                <dt>Plan</dt>
+                <dd>{record.measurementPlan}</dd>
+              </div>
+              <div>
+                <dt>Success criterion</dt>
+                <dd>{record.successCriterion}</dd>
+              </div>
+              <div>
+                <dt>Stop condition</dt>
+                <dd>{record.stopCondition}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="dc-section">
+            <h3 className="dc-section-title">Measured follow-up</h3>
+            {record.outcome ? (
+              <OutcomeBlock outcome={record.outcome} />
+            ) : (
+              <p className="dc-unmeasured">
+                Not measured yet. A manual note alone is not a measured improvement.
+              </p>
+            )}
+
+            {hasFollowUp && (
+              <div className="dc-followup-actions">
+                {availableReports.map((rep) => (
+                  <Button
+                    key={rep.id}
+                    variant="primary"
+                    size="sm"
+                    icon={<Sparkles size={14} aria-hidden="true" />}
+                    data-testid="load-followup"
+                    onClick={() => onLoadFollowUp(rep.id)}
+                  >
+                    {loadLabel(rep)}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {record.history.length > 0 && (
+            <div className="dc-section">
+              <h3 className="dc-section-title">Audit trail</h3>
+              <ol className="dc-history">
+                {record.history.map((entry) => (
+                  <li key={entry.id} className="dc-history-item">
+                    <span className="dc-history-event">{entry.event}</span>
+                    <span className="dc-history-meta">
+                      {fmtTimestamp(entry.at)} · {ROLE_LABELS[entry.actor]}
+                    </span>
+                    {entry.note.trim().length > 0 && <span className="dc-history-note">{entry.note}</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          <div className="dc-actions">
+            {allowOpen && (
+              <Button
+                variant={hasFollowUp ? 'secondary' : 'primary'}
+                size="sm"
+                onClick={() => onTransition('open')}
+              >
+                Mark as open
+              </Button>
+            )}
+            {allowReviewed && (
+              <Button
+                variant={!hasFollowUp ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => onTransition('reviewed')}
+              >
+                Mark reviewed
+              </Button>
+            )}
+            {allowDismissed && (
+              <Button variant="secondary" size="sm" onClick={() => onTransition('dismissed')}>
+                Dismiss
+              </Button>
+            )}
+            {allowReopen && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RotateCcw size={14} aria-hidden="true" />}
+                onClick={() => onTransition('reopen')}
+              >
+                Reopen
+              </Button>
+            )}
+            {inCurrentBrief && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ExternalLink size={14} aria-hidden="true" />}
+                onClick={onOpenDecision}
+              >
+                Open decision
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Copy size={14} aria-hidden="true" />}
+              onClick={onCopySummary}
+            >
+              Copy summary
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+export function Decisions() {
+  const { model, records, transition, loadFollowUp, followUps, openDecision, copy, go } = useV3()
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+
+  const readDate = readDateIso(model.reportDate, model.decisions[0]?.asOf)
+  const currentDecisions = new Map(model.decisions.map((d) => [d.id, d]))
+
+  const openRecords = records.filter((r) => r.state === 'draft' || r.state === 'open')
+  const reviewedRecords = records.filter((r) => r.state === 'reviewed' || r.state === 'dismissed')
+
+  const toggle = (id: string) => {
+    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }))
+  }
+
+  const handleLoadFollowUp = async (recordId: string, reportId: string) => {
+    await loadFollowUp(reportId)
+    setExpanded((prev) => ({ ...prev, [recordId]: true }))
+  }
+
+  if (records.length === 0) {
+    return (
+      <div className="dc-page">
+        <PageHeader
+          title="Decisions"
+          scope="Saved in this browser only; nobody is notified."
+          filters={false}
+        />
+        <Empty
+          title="No decisions saved yet"
+          icon={<FileText size={22} aria-hidden="true" className="dc-empty-icon" />}
+          testid="empty-decisions"
+        >
+          <p className="dc-empty-text">Open a decision on Brief to record your next step.</p>
+          <div className="dc-empty-action">
+            <Button
+              variant="primary"
+              icon={<ArrowLeft size={15} aria-hidden="true" />}
+              onClick={() => go('/')}
+            >
+              Back to Brief
+            </Button>
+          </div>
+        </Empty>
+      </div>
+    )
+  }
+
+  const renderRecord = (record: DecisionRecord) => {
+    const available =
+      record.state === 'dismissed'
+        ? []
+        : reportsFor(record).filter(
+            (rep) => !followUps.includes(rep.id) && record.outcome?.reportId !== rep.id,
+          )
+    const live = currentDecisions.get(record.id)
+    return (
+      <RecordCard
+        key={record.id}
+        record={record}
+        readDate={readDate}
+        expanded={Boolean(expanded[record.id])}
+        onToggle={() => toggle(record.id)}
+        availableReports={available}
+        inCurrentBrief={Boolean(live)}
+        staleEvidence={Boolean(live && evidenceChanged(record, live))}
+        onLoadFollowUp={(repId) => void handleLoadFollowUp(record.id, repId)}
+        onTransition={(to) => void transition(record.id, to)}
+        onOpenDecision={() => openDecision(record.id)}
+        onCopySummary={() => void copy(buildSummary(record), 'decision summary')}
+      />
+    )
+  }
+
+  return (
+    <div className="dc-page">
+      <PageHeader title="Decisions" scope="Saved in this browser only; nobody is notified." filters={false} />
+
+      <section className="dc-group" data-testid="group-open" aria-labelledby="dc-open-heading">
+        <div className="dc-group-head">
+          <h2 id="dc-open-heading" className="dc-group-title">
+            Open
+          </h2>
+          <span className="dc-group-count">{openRecords.length}</span>
+        </div>
+        {openRecords.length > 0 ? (
+          <div className="dc-list">{openRecords.map(renderRecord)}</div>
+        ) : (
+          <p className="dc-group-empty">No open decisions.</p>
+        )}
+      </section>
+
+      <section className="dc-group" data-testid="group-reviewed" aria-labelledby="dc-reviewed-heading">
+        <div className="dc-group-head">
+          <h2 id="dc-reviewed-heading" className="dc-group-title">
+            Reviewed
+          </h2>
+          <span className="dc-group-count">{reviewedRecords.length}</span>
+        </div>
+        <p className="dc-learning">{learningSummary(records)}</p>
+        {reviewedRecords.length > 0 ? (
+          <div className="dc-list">{reviewedRecords.map(renderRecord)}</div>
+        ) : (
+          <p className="dc-group-empty">No reviewed decisions yet.</p>
+        )}
+      </section>
+    </div>
+  )
+}

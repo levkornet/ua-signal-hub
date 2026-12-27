@@ -567,7 +567,7 @@ export default function App({ store }: { store: Store }) {
     setState((s) => {
       const next = { ...s.settings.filters, ...patch }
       const mode = s.settings.mode
-      if (mode !== 'meeting' && mode !== 'baseline') {
+      if (mode !== 'meeting' && mode !== 'baseline' && mode !== 'brief' && mode !== 'brief_baseline') {
         const active = scopeFor(mode)
         if (!belongs(active, next) || (next.role !== 'All' && !scopeRoles(active).includes(next.role)))
           return { ...s, settings: { ...s.settings, mode: 'meeting', focus: 'A', filters: next } }

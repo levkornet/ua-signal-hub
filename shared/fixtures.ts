@@ -7,9 +7,11 @@ import {
   hours,
   iso,
   localDateTime,
+  profile,
   readTime,
   reasonFor,
   scopes,
+  separateCounts,
   shift,
   zones,
 } from './domain'
@@ -29,6 +31,7 @@ import {
   type Knobs,
   type LogIssue,
   type N,
+  type QualityRow,
   type Scope,
   type Settings,
   type Snapshot,
@@ -67,11 +70,15 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
   const d = weeksAgo(day),
     match = d % 7 === 0,
     rand = rng(s.id + ':' + day)
+  // The stable scope has no story of its own, but an explicit what-if input still changes its report day.
+  const probed = s.id === 'I' && Object.keys(knobs).length > 0
   const enabled = !normal && s.id !== 'I',
     story = enabled ? s.id : 'I',
-    now = enabled && d === 0
+    now = (enabled || probed) && d === 0
   const surge = enabled && !match && !!spikes[story]?.includes(d)
   const c = controls(story, knobs)
+  // Matched-weekday levels. The original scenarios all share the standard row, so their output is unchanged.
+  const p = profile(s.id)
   const weekend = [6, 0].includes(new Date(day + 'T12:00Z').getUTCDay())
   const factor = match
     ? 1
@@ -183,7 +190,7 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
     branded: s.family === 'brand',
   })
 
-  const tiny = story === 'H' && !(now && c.sample)
+  const tiny = (story === 'H' || !!p.tiny) && !(now && c.sample)
   const baseImps = story === 'C' ? 100000 : story === 'G' ? 80000 : tiny ? 300 : 50000
   const baseRate = story === 'C' ? 0.016 : story === 'C2' ? 0.01 : tiny ? 0.02 : 0.014
   let si = count(baseImps),
@@ -227,7 +234,7 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
   })
 
   let vis = count(tiny ? 20 : 1000)
-  const storeRate = story === 'B' ? 0.32 : tiny ? 0.15 : 0.3
+  const storeRate = story === 'B' ? 0.32 : tiny ? 0.15 : p.storeRate
   let dl = Math.round(vis * storeRate * (match ? 1 : 0.982 + 0.036 * rand()))
   if (surge) {
     if (story === 'A' || story === 'B') {
@@ -249,7 +256,7 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
     vis = c.visitors
     dl = c.downloads
   }
-  const release = (story === 'B' || story === 'F2') && now
+  const release = (story === 'B' || story === 'F2' || !!p.release) && now
   for (const feed of ['app', 'android'] as const) {
     const ios = feed === 'app',
       missing = !ios && pageLost
@@ -268,10 +275,10 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
       denominator_label: 'Eligible unique page visitors',
     })
   }
-  const baseEvents = story === 'G' ? 80 : story === 'C2' ? 60 : story === 'H2' ? 84 : 100
+  const baseEvents = story === 'G' ? 80 : story === 'C2' ? 60 : story === 'H2' ? 84 : p.events
   const events = now ? c.events : count(baseEvents)
   const aligned = now
-    ? knobs.events !== undefined && knobs.aligned === undefined && story !== 'E'
+    ? knobs.events !== undefined && knobs.aligned === undefined && !separateCounts.includes(story)
       ? events
       : c.aligned
     : surge && story === 'E'
@@ -284,10 +291,10 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
   put({
     ...b,
     feed: 'bi',
-    reconciled_spend: pending ? null : count(4000),
+    reconciled_spend: pending ? null : now && c.spend !== undefined ? c.spend : count(p.spend),
     canonical_count: pending ? null : events,
     aligned_count: pending ? null : aligned,
-    eligible_visits: pending ? null : story === 'C2' ? (now ? 400 : count(300)) : count(500),
+    eligible_visits: pending ? null : story === 'C2' ? (now ? 400 : count(300)) : count(p.visits),
     attribution_model: 'Verified last touch',
     window_days: 7,
     cohort: 'Mature · D+7',
@@ -340,7 +347,11 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
         ? 'Ridge Series'
         : s.id === 'B'
           ? 'Harbour Invitational'
-          : 'Orbit Showcase ' + s.id
+          : s.id === 'ES2'
+            ? 'Tidewater Cup'
+            : s.id === 'DE2'
+              ? 'Alpine Series'
+              : 'Orbit Showcase ' + s.id
   put({
     ...obs('calendar'),
     feed: 'calendar',
@@ -368,6 +379,43 @@ function facts(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: numb
     public_page: true,
   })
   return all
+}
+
+const qualityDefinition =
+  'Quality-completed ÷ mature eligible acquired cohort. An approved onboarding check, available at D+7.'
+// The quality cohort has its own generator and seed, so the eight source feeds are untouched by it.
+function qualityRow(s: Scope, day: string, normal: boolean, knobs: Knobs, clock: number): QualityRow {
+  const d = weeksAgo(day),
+    match = d % 7 === 0,
+    enabled = !normal && s.id !== 'I',
+    now = (enabled || (s.id === 'I' && Object.keys(knobs).length > 0)) && d === 0
+  const rand = rng(s.id + ':quality:' + day)
+  const p = profile(s.id)
+  const c = controls(enabled ? s.id : 'I', knobs)
+  const wobble = match ? 1 : 1 + (rand() - 0.5) * 0.06
+  const eligible = now && c.qualityBase !== undefined ? c.qualityBase : Math.round(p.events * wobble)
+  const completed =
+    now && c.qualityDone !== undefined
+      ? c.qualityDone
+      : Math.round(eligible * p.quality * (match ? 1 : 1 + (rand() - 0.5) * 0.04))
+  const mature = !(now && c.qualityMature === false)
+  const observed_at = iso(readTime(day, s.market) - hours(3))
+  const stable = {
+    scenario_id: s.id,
+    data_kind: 'synthetic' as const,
+    source_id: 'QUALITY-' + code[s.market] + '-' + s.theme,
+    report_date: day,
+    cohort_date: shift(day, -7),
+    observed_at,
+    eligible: mature ? eligible : null,
+    completed: mature ? Math.min(completed, eligible) : null,
+    mature,
+    qa: 'PASS' as const,
+    definition: qualityDefinition,
+    lineage: 'quality' as const,
+  }
+  void clock
+  return Object.freeze({ ...stable, id: s.id + '-quality-' + day + '-' + hash(JSON.stringify(stable)) })
 }
 
 export function constraints(r: Fact) {
@@ -475,8 +523,11 @@ function history(s: Scope, cfg: Settings, normal: boolean) {
   const seedKey = s.id + (normal ? 'normal' : 'meeting')
   let seed = historyCache.get(seedKey)
   if (!seed) {
-    seed = { scope: s, days: {}, issues: [], superseded: [] }
-    for (const day of days) seed.days[day] = bundle(s, day, normal, {}, 8, seed.issues, seed.superseded)
+    seed = { scope: s, days: {}, issues: [], superseded: [], quality: {} }
+    for (const day of days) {
+      seed.days[day] = bundle(s, day, normal, {}, 8, seed.issues, seed.superseded)
+      seed.quality[day] = qualityRow(s, day, normal, {}, 8)
+    }
     historyCache.set(seedKey, seed)
   }
   const day = cfg.filters.day
@@ -485,9 +536,14 @@ function history(s: Scope, cfg: Settings, normal: boolean) {
     days: { ...seed.days },
     issues: seed.issues.filter((i) => i.report_date <= day),
     superseded: [],
+    quality: { ...seed.quality },
   }
-  for (const d of days) if (d > day) delete result.days[d]
-  const tweak = normal || s.id === 'I' || day !== END ? {} : (cfg.tweaks[s.id] ?? {})
+  for (const d of days)
+    if (d > day) {
+      delete result.days[d]
+      delete result.quality[d]
+    }
+  const tweak = (normal && cfg.mode !== 'I') || day !== END ? {} : (cfg.tweaks[s.id] ?? {})
   // A volume counterfactual requires its own adequately sized references, not just a bigger current row.
   if (s.id === 'H' && tweak.sample) {
     for (const n of [7, 14, 21, 28]) {
@@ -498,16 +554,19 @@ function history(s: Scope, cfg: Settings, normal: boolean) {
   if (Object.keys(tweak).length || cfg.clock !== 8) {
     result.issues = result.issues.filter((i) => i.report_date !== day)
     result.days[day] = bundle(s, day, normal, tweak, cfg.clock, result.issues, result.superseded)
+    result.quality[day] = qualityRow(s, day, normal, tweak, cfg.clock)
   }
   return result
 }
 export function getSnapshot(input: Settings): Snapshot {
   const cfg = settingsSchema.parse(input)
-  const normal = cfg.mode === 'baseline' || cfg.mode === 'I'
+  const normal = cfg.mode === 'baseline' || cfg.mode === 'I' || cfg.mode === 'brief_baseline'
   const selected =
     cfg.mode === 'meeting' || cfg.mode === 'baseline'
       ? scopes.slice(0, 9)
-      : scopes.filter((s) => s.id === cfg.mode)
+      : cfg.mode === 'brief' || cfg.mode === 'brief_baseline'
+        ? scopes.filter((s) => s.pack === 'brief')
+        : scopes.filter((s) => s.id === cfg.mode)
   const histories = selected.map((s) => history(s, cfg, normal))
   const day = cfg.filters.day
   const id =

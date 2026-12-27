@@ -65,17 +65,69 @@ const list: [Case, Market, Scope['product'], string, Scope['family'], string][] 
   ['F2', 'Germany', 'Sports', 'EVENT_F2', 'event', 'Conflicting sources'],
   ['H2', 'UK', 'Gaming', 'COHORT_H2', 'store', 'Late backfill'],
 ]
-export const scopes = list.map(
-  ([id, market, product, theme, family, title]): Scope => ({
-    id,
-    market,
-    product,
-    theme,
-    family,
-    title,
-    brand: brand[market],
-  }),
-)
+// V3 brief pack: one row per cohort or path, with its own economics. Totals across paths are never offered.
+const briefList: [Case, Market, Scope['product'], string, Scope['family'], string, string][] = [
+  ['ES1', 'Spain', 'Sports', 'APP_PAGE_S', 'store', 'App funnel', 'App path'],
+  ['ES2', 'Spain', 'Sports', 'EVENT_S', 'event', 'Event demand', 'Event theme'],
+  ['ES3', 'Spain', 'Sports', 'CATEGORY_W', 'category', 'Outcome reporting', 'Web path'],
+  ['ES4', 'Spain', 'Gaming', 'CATEGORY_G', 'normal', 'Steady scope', 'App path'],
+  ['UK1', 'UK', 'Gaming', 'CATEGORY_U', 'category', 'Cost increase', 'App path'],
+  ['UK2', 'UK', 'Sports', 'CATEGORY_V', 'normal', 'Small count gap', 'Web path'],
+  ['UK3', 'UK', 'Gaming', 'PAGE_K', 'store', 'Small sample', 'Web path'],
+  ['DE1', 'Germany', 'Gaming', 'CATEGORY_Q', 'category', 'Cost and quality', 'App path'],
+  ['DE2', 'Germany', 'Sports', 'EVENT_R', 'event', 'Steady scope', 'App path'],
+]
+export const scopes = [
+  ...list.map(
+    ([id, market, product, theme, family, title]): Scope => ({
+      id,
+      market,
+      product,
+      theme,
+      family,
+      title,
+      brand: brand[market],
+    }),
+  ),
+  ...briefList.map(
+    ([id, market, product, theme, family, title, path]): Scope => ({
+      id,
+      market,
+      product,
+      theme,
+      family,
+      title,
+      brand: brand[market],
+      pack: 'brief',
+      path,
+    }),
+  ),
+]
+/** Matched-weekday levels for one scope. The original scenarios all use the first row. */
+export interface Economics {
+  spend: number
+  events: number
+  visits: number
+  storeRate: number
+  quality: number
+  tiny?: boolean
+  release?: boolean
+}
+const standard: Economics = { spend: 4000, events: 100, visits: 500, storeRate: 0.3, quality: 0.4 }
+const economics: Partial<Record<Case, Economics>> = {
+  ES1: { spend: 4000, events: 100, visits: 500, storeRate: 0.32, quality: 0.42, release: true },
+  ES2: { spend: 5700, events: 150, visits: 720, storeRate: 0.3, quality: 0.41 },
+  ES3: { spend: 3600, events: 100, visits: 480, storeRate: 0.3, quality: 0.4 },
+  ES4: { spend: 6300, events: 140, visits: 660, storeRate: 0.3, quality: 0.43 },
+  UK1: { spend: 4000, events: 100, visits: 500, storeRate: 0.3, quality: 0.4 },
+  UK2: { spend: 4400, events: 100, visits: 520, storeRate: 0.3, quality: 0.39 },
+  UK3: { spend: 600, events: 12, visits: 60, storeRate: 0.15, quality: 0.4, tiny: true },
+  DE1: { spend: 4320, events: 120, visits: 560, storeRate: 0.3, quality: 0.44 },
+  DE2: { spend: 3000, events: 60, visits: 300, storeRate: 0.3, quality: 0.38 },
+}
+export const profile = (id: Case): Economics => economics[id] ?? standard
+/** Scopes whose reconciliation count is an input of its own and never follows the verified count. */
+export const separateCounts: Case[] = ['E', 'ES3', 'UK2']
 export const scopeFor = (id: Case) => scopes.find((s) => s.id === id)!
 export const T = {
   search: 145,
@@ -113,8 +165,27 @@ export const changes: Record<Case, Knobs> = {
   C2: { socialImpressions: 50000, clicks: 750, events: 40, aligned: 40 },
   F2: { search: 130, visitors: 800, downloads: 240, androidMissing: true },
   H2: { events: 84, aligned: 84 },
+  ES1: { search: 135, visitors: 1250, downloads: 250, events: 80, aligned: 80, spend: 4800, qualityDone: 41 },
+  ES2: { search: 145, visitors: 1260, downloads: 378, events: 156, aligned: 156, spend: 5850 },
+  ES3: { events: 100, aligned: 72, mapping: 'FAIL', spend: 3600 },
+  ES4: { events: 142, aligned: 142, spend: 6240 },
+  UK1: { events: 100, aligned: 100, spend: 8000 },
+  UK2: { events: 100, aligned: 95, spend: 4400 },
+  UK3: {
+    visitors: 25,
+    downloads: 6,
+    socialImpressions: 300,
+    reach: 150,
+    clicks: 6,
+    events: 14,
+    aligned: 14,
+    spend: 600,
+  },
+  DE1: { events: 120, aligned: 120, spend: 4200, qualityDone: 36 },
+  DE2: { events: 61, aligned: 61, spend: 3060 },
 }
 export const controls = (id: Case, tweaks: Knobs = {}) => ({
+  ...(undefined as unknown as Pick<Knobs, 'spend' | 'qualityDone' | 'qualityBase' | 'qualityMature'>),
   ...T,
   search: 100,
   visitors: 1000,

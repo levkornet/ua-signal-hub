@@ -1,0 +1,808 @@
+// Data & rules: the quiet area behind one link. Source status, scenarios and replay, method,
+// raw tables and exports, and the sample-file import. Nothing here is needed for the daily brief.
+import type { Case, Knobs, Mode, Role } from '@shared/schema'
+import {
+  defaultConfig,
+  lensOptions,
+  sampleFile,
+  toKnobs,
+  validateSampleFile,
+  type BriefModel,
+  type SampleRow,
+  type SourceHealth,
+  type Tone,
+  type ValidationError,
+} from '@shared/v3'
+import { getSnapshot } from '@shared/fixtures'
+import {
+  buildTables,
+  csv,
+  exportSnapshot,
+  stringify,
+  tableNames,
+  dictionary,
+  type Row,
+  type TableName,
+} from '@shared/tables'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CircleHelp,
+  Download,
+  FlaskConical,
+  Info,
+  PlayCircle,
+  RotateCcw,
+  ShieldAlert,
+  Wrench,
+} from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { useV3 } from './ctx'
+import { PageHeader } from './Shell'
+import { Button, Card as UCard, Chip, Select } from './ui'
+import './data.css'
+
+export const dataTabs = [
+  { id: 'sources', label: 'Source status' },
+  { id: 'scenarios', label: 'Scenarios and replay' },
+  { id: 'methodology', label: 'How it is calculated' },
+  { id: 'data', label: 'Tables and exports' },
+  { id: 'import', label: 'Sample import' },
+] as const
+type TabId = (typeof dataTabs)[number]['id']
+
+export function DataRules({ tab }: { tab?: string }) {
+  const { go } = useV3()
+  const current: TabId = dataTabs.some((t) => t.id === tab) ? (tab as TabId) : 'sources'
+  return (
+    <div className="dr" data-testid="data-rules">
+      <PageHeader
+        title="Data & rules"
+        scope="Source status, scenarios, method and exports. Synthetic data only; nothing here is live."
+      />
+      <nav className="dr-tabs" aria-label="Data and rules sections">
+        {dataTabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="dr-tab"
+            data-testid={'dr-tab-' + t.id}
+            aria-current={t.id === current ? 'page' : undefined}
+            onClick={() => go('/data/' + t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      <section className="dr-body" aria-label={dataTabs.find((t) => t.id === current)!.label}>
+        {current === 'sources' && <Sources />}
+        {current === 'scenarios' && <Scenarios />}
+        {current === 'methodology' && <Methodology />}
+        {current === 'data' && <DataTables />}
+        {current === 'import' && <ImportTab />}
+      </section>
+    </div>
+  )
+}
+
+// ---------- shared bits ----------
+function Card({ title, children, note }: { title: string; children: ReactNode; note?: ReactNode }) {
+  return (
+    <UCard className="dr-card">
+      <h2>{title}</h2>
+      {note && <p className="dr-muted">{note}</p>}
+      {children}
+    </UCard>
+  )
+}
+const stateWords: Record<
+  SourceHealth['items'][number]['state'],
+  { text: string; tone: Tone; icon: ReactNode }
+> = {
+  ok: { text: 'Current', tone: 'good', icon: <CheckCircle2 size={13} aria-hidden="true" /> },
+  hold: { text: 'On hold', tone: 'bad', icon: <ShieldAlert size={13} aria-hidden="true" /> },
+  notice: { text: 'Notice', tone: 'warn', icon: <AlertTriangle size={13} aria-hidden="true" /> },
+}
+function StateTag({ state }: { state: 'ok' | 'hold' | 'notice' }) {
+  const w = stateWords[state]
+  return (
+    <Chip tone={w.tone} icon={w.icon}>
+      {w.text}
+    </Chip>
+  )
+}
+const roleName = (r: Role) => lensOptions.find((l) => l.value === r)?.label ?? r
+const eur = (v: number | null) =>
+  v == null ? null : '€' + (Number.isInteger(v) ? v.toLocaleString('en-GB') : v.toFixed(2))
+
+// ---------- sources ----------
+function Sources() {
+  const { model } = useV3()
+  const { health } = model
+  return (
+    <>
+      <Card
+        title="Source status"
+        note="A hold blocks only the cost and decisions that depend on that source, for the scope listed. Other scopes stay usable."
+      >
+        <p className="dr-summary">
+          <StateTag state={health.state} /> {health.label}
+        </p>
+        <div className="dr-scroll" tabIndex={0} role="region" aria-label="Source status table">
+          <table className="dr-table" data-testid="source-status">
+            <thead>
+              <tr>
+                <th scope="col">Source</th>
+                <th scope="col">Scope</th>
+                <th scope="col">Status</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Owner</th>
+              </tr>
+            </thead>
+            <tbody>
+              {health.items.length === 0 && (
+                <tr>
+                  <td colSpan={5}>No sources in the current market and product filter.</td>
+                </tr>
+              )}
+              {health.items.map((it, i) => (
+                <tr key={i} data-state={it.state}>
+                  <td>{it.source}</td>
+                  <td>{it.scope}</td>
+                  <td>
+                    <StateTag state={it.state} />
+                  </td>
+                  <td>{it.reason || '—'}</td>
+                  <td>{roleName(it.owner)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <MetricAvailability model={model} />
+    </>
+  )
+}
+function MetricAvailability({ model }: { model: BriefModel }) {
+  return (
+    <Card
+      title="Cost per acquisition by scope"
+      note="A missing, late or unmatched number shows as not available with its reason. It is never shown as zero."
+    >
+      <div className="dr-scroll" tabIndex={0} role="region" aria-label="Metric availability table">
+        <table className="dr-table">
+          <thead>
+            <tr>
+              <th scope="col">Scope</th>
+              <th scope="col">Cost / acquisition</th>
+              <th scope="col">Verified acquisitions</th>
+              <th scope="col">Matched spend</th>
+              <th scope="col">Why not available</th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.scopes.map((s) => (
+              <tr key={s.scope.id}>
+                <td>{s.scope.label}</td>
+                <td>{s.cpa.status === 'ok' ? eur(s.cpa.value) : <Unavailable />}</td>
+                <td>{s.acquisitions.value ?? <Unavailable />}</td>
+                <td>{s.spend.value == null ? <Unavailable /> : eur(s.spend.value)}</td>
+                <td>{s.cpa.status === 'ok' ? '—' : s.cpa.reason || 'Not available'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  )
+}
+const Unavailable = () => (
+  <span className="dr-na">
+    <CircleHelp size={14} aria-hidden="true" />
+    N/A
+  </span>
+)
+
+// ---------- scenarios ----------
+const scenarioChoices: { value: Mode; label: string }[] = [
+  { value: 'brief', label: "Today's brief" },
+  { value: 'brief_baseline', label: 'Quiet day (no decisions)' },
+  { value: 'H2', label: 'Late outcome report' },
+  { value: 'meeting', label: 'V2 regression set' },
+]
+const knobWords: Record<string, string> = {
+  spend: 'matched spend',
+  events: 'verified acquisitions',
+  aligned: 'matched count',
+  mapping: 'mapping check',
+  mature: 'cohort mature',
+  search: 'search interest',
+  visitors: 'page visitors',
+  downloads: 'downloads',
+  qualityBase: 'quality cohort',
+  qualityDone: 'quality completed',
+  qualityMature: 'quality cohort mature',
+  stale: 'source late',
+  quality: 'quality check',
+  calendar: 'event status',
+  independent: 'independent source',
+  sample: 'small sample',
+}
+function describeKnobs(k: Knobs) {
+  return Object.entries(k)
+    .map(
+      ([key, v]) => (knobWords[key] ?? key) + ' ' + (typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v)),
+    )
+    .join(', ')
+}
+function Scenarios() {
+  const { settings, setScenario, setClock, resetWhatIfs, resetAll, setTour, go, model, announce } = useV3()
+  const tweaks = Object.entries(settings.tweaks) as [Case, Knobs][]
+  const labelOf = (id: Case) =>
+    model.scopes.find((s) => s.scope.id === id)?.scope.label ?? scopeNames[id] ?? 'Scope ' + id
+  const known = scenarioChoices.some((c) => c.value === settings.mode)
+  const options = known
+    ? scenarioChoices
+    : [...scenarioChoices, { value: settings.mode, label: 'Regression case ' + settings.mode }]
+  const changed = tweaks.length > 0 || settings.clock !== 8
+  return (
+    <>
+      <Card
+        title="Scenario"
+        note="Each scenario is a fixed synthetic data set. The same rules run on all of them."
+      >
+        <div className="dr-fields">
+          <Select<Mode>
+            label="Data set"
+            testid="scenario-select"
+            value={settings.mode}
+            options={options}
+            onChange={(m) => {
+              setScenario(m)
+              announce('Scenario changed to ' + (options.find((o) => o.value === m)?.label ?? m) + '.')
+            }}
+          />
+          <Select<'8' | '14'>
+            label="Read the data at"
+            testid="clock-select"
+            value={settings.clock === 14 ? '14' : '8'}
+            options={[
+              { value: '8', label: '08:00 (morning read)' },
+              { value: '14', label: '14:00 (later data included)' },
+            ]}
+            onChange={(v) => setClock(Number(v))}
+          />
+        </div>
+        {settings.mode === 'H2' && (
+          <p className="dr-muted" data-testid="late-note">
+            {settings.clock === 14
+              ? 'Read at 14:00: the outcome report has arrived, so cost can be read.'
+              : 'Read at 08:00: the outcome report is not in yet, so cost is unknown. Unknown is not poor performance.'}
+          </p>
+        )}
+        <p className="dr-muted">
+          At 08:00 only data released by 08:00 is used. A 14:00 read can include a report that arrives later
+          in the day. Nothing released after the read time is ever used.
+        </p>
+      </Card>
+      <Card title="What-ifs applied">
+        {!changed ? (
+          <p className="dr-muted" data-testid="whatif-none">
+            None. Every number comes from the original synthetic data.
+          </p>
+        ) : (
+          <ul className="dr-list" data-testid="whatif-list">
+            {tweaks.map(([id, k]) => (
+              <li key={id}>
+                <b>{labelOf(id)}</b>: {describeKnobs(k)}
+              </li>
+            ))}
+            {settings.clock !== 8 && (
+              <li>
+                <b>Read time</b>: {String(settings.clock).padStart(2, '0')}:00 instead of 08:00
+              </li>
+            )}
+          </ul>
+        )}
+        <div className="dr-actions">
+          <Button
+            data-testid="reset-whatifs"
+            disabled={!changed}
+            icon={<RotateCcw size={16} aria-hidden="true" />}
+            onClick={() => {
+              resetWhatIfs()
+              setClock(8)
+              announce('What-ifs removed. The original synthetic data is back.')
+            }}
+          >
+            Reset to original
+          </Button>
+        </div>
+      </Card>
+      <Card title="Guided replay and tools">
+        <p className="dr-muted">
+          The replay takes about a minute. It saves nothing and puts your settings back when it ends.
+        </p>
+        <div className="dr-actions">
+          <Button
+            variant="primary"
+            data-testid="start-tour"
+            icon={<PlayCircle size={16} aria-hidden="true" />}
+            onClick={() => setTour(0)}
+          >
+            Start guided replay
+          </Button>
+          <Button
+            data-testid="open-workbench"
+            icon={<Wrench size={16} aria-hidden="true" />}
+            onClick={() => go('/v2/')}
+          >
+            Open rule workbench
+          </Button>
+        </div>
+        <p className="dr-muted">
+          The rule workbench is the earlier interface: every regression scenario, raw evidence and its own
+          review board.
+        </p>
+      </Card>
+      <Card title="Reset everything">
+        <p className="dr-muted">
+          Removes your local decision records, what-ifs and filters in this browser, after one confirmation.
+          Nobody else is affected.
+        </p>
+        <div className="dr-actions">
+          <Button
+            className="dr-danger"
+            data-testid="reset-all"
+            icon={<AlertTriangle size={16} aria-hidden="true" />}
+            onClick={() => void resetAll()}
+          >
+            Reset everything
+          </Button>
+        </div>
+      </Card>
+    </>
+  )
+}
+
+// ---------- methodology ----------
+const scopeNames: Record<string, string> = {
+  ES1: 'Spain · Sports · App path',
+  ES2: 'Spain · Sports · Event theme',
+  ES3: 'Spain · Sports · Web path',
+  ES4: 'Spain · Gaming · App path',
+  UK1: 'UK · Gaming · App path',
+  UK2: 'UK · Sports · Web path',
+  UK3: 'UK · Gaming · Web path',
+  DE1: 'Germany · Gaming · App path',
+  DE2: 'Germany · Sports · App path',
+}
+function Methodology() {
+  const c = defaultConfig
+  return (
+    <>
+      <Card title="Definitions">
+        <dl className="dr-defs">
+          <dt>Cost / acquisition</dt>
+          <dd>
+            Matched spend divided by mature verified acquisitions for the same scope and report day. Spend and
+            acquisitions must come from the same market, product, path and period.
+          </dd>
+          <dt>When it shows N/A</dt>
+          <dd>
+            When acquisitions are zero, missing or not yet mature, when the two counts do not match, or when
+            the event mapping check has not passed. N/A is never shown as zero, and cost is never averaged
+            across scopes.
+          </dd>
+          <dt>Baseline</dt>
+          <dd>The same weekday in earlier weeks (matched weekdays), so a Friday is compared with Fridays.</dd>
+          <dt>Quality rate</dt>
+          <dd>
+            Acquisitions that completed an approved, independently checked onboarding step, divided by the
+            mature eligible acquisitions. It is read only when the cohort is mature and large enough. Unknown
+            quality never counts as good.
+          </dd>
+          <dt>Above target cost at observed volume</dt>
+          <dd>
+            The larger of zero and spend minus target cost times verified acquisitions. It shows how far spend
+            is above what the target would allow for the acquisitions seen. It is not waste, not a saving and
+            not a forecast.
+          </dd>
+        </dl>
+        <p className="dr-formula">Cost / acquisition = matched spend ÷ mature verified acquisitions</p>
+        <p className="dr-formula">Above target cost = max(0, spend − target × verified acquisitions)</p>
+      </Card>
+      <Card
+        title="Configured thresholds"
+        note={'Illustrative prototype settings, not company targets. Version ' + c.version + '.'}
+      >
+        <ul className="dr-list">
+          <li>Cost is a risk when it is at least {c.cpaAboveBaselinePct}% above its baseline.</li>
+          <li>Cost is a risk when it is at least {c.cpaAboveTargetPct}% above its configured target.</li>
+          <li>
+            Volume is a risk when verified acquisitions fall at least {c.volumeDropPct}% while spend is not
+            down by {c.spendFlatPct}% or more.
+          </li>
+          <li>
+            Quality is a risk when the quality rate falls at least {c.qualityDropPoints} percentage points.
+          </li>
+          <li>
+            A quality reading needs at least {c.minQualityCohort} mature eligible acquisitions in each period.
+          </li>
+          <li>A cost reading needs at least {c.minVerified} mature verified acquisitions.</li>
+        </ul>
+        <div
+          className="dr-scroll dr-fit"
+          tabIndex={0}
+          role="region"
+          aria-label="Configured target cost by scope"
+        >
+          <table className="dr-table dr-table-narrow">
+            <thead>
+              <tr>
+                <th scope="col">Scope</th>
+                <th scope="col">Configured target cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(c.targets).map(([id, v]) => (
+                <tr key={id}>
+                  <td>{scopeNames[id] ?? id}</td>
+                  <td>{eur(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="Priority order">
+        <ol className="dr-list dr-ol">
+          <li>
+            A scope whose cost cannot be trusted because a needed check failed, when a quick fix is needed.
+          </li>
+          <li>
+            Confirmed cost, volume or quality risks, larger gaps to target and more affected acquisitions
+            first.
+          </li>
+          <li>Funnel blockers where a specific step changed.</li>
+          <li>Opportunities to verify, only when no risk applies to the same scope.</li>
+          <li>Watch items and healthy scopes, which create no decision.</li>
+        </ol>
+        <p className="dr-muted">Order reflects urgency and confidence. It is not expected lift.</p>
+      </Card>
+      <Card title="Limits">
+        <ul className="dr-list">
+          <li>All data is synthetic. Brands, events and people are fictional.</li>
+          <li>Decisions come from fixed, written rules. No model learns or predicts anything.</li>
+          <li>Decision records stay in this browser. Nobody is notified and nothing is sent.</li>
+          <li>Every decision is made by a person. The app never changes a budget, campaign or creative.</li>
+        </ul>
+      </Card>
+    </>
+  )
+}
+
+// ---------- raw tables and exports ----------
+function downloadText(name: string, body: string, type: string) {
+  const blob = new Blob([body], { type })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 15000)
+}
+function DataTables() {
+  const { settings, model, records, announce } = useV3()
+  const [table, setTable] = useState<TableName>('source_health')
+  const built = useMemo(() => {
+    try {
+      const snap = getSnapshot(settings)
+      return { snap, tables: buildTables(snap, settings.filters, []), error: '' }
+    } catch (e) {
+      return { snap: null, tables: null, error: e instanceof Error ? e.message : 'Unavailable' }
+    }
+  }, [settings])
+  const rows: Row[] = built.tables?.[table] ?? []
+  const columns = useMemo(() => [...new Set(rows.slice(0, 50).flatMap(Object.keys))], [rows])
+  const shown = rows.slice(0, 100)
+  const day = settings.filters.day
+  return (
+    <>
+      <Card
+        title="Export"
+        note="Files are created in this browser and saved to your device. Nothing is uploaded."
+      >
+        <div className="dr-actions">
+          <Button
+            data-testid="export-brief"
+            icon={<Download size={16} aria-hidden="true" />}
+            onClick={() => {
+              const body = {
+                data_kind: 'synthetic',
+                exported_for: 'Morning brief model and local decision records',
+                settings,
+                model,
+                decisions: model.decisions,
+                records,
+              }
+              downloadText(
+                'synthetic-brief-' + day + '.json',
+                JSON.stringify(body, null, 2),
+                'application/json',
+              )
+              announce('Brief and decisions saved as a file on this device. Nothing was sent.')
+            }}
+          >
+            Brief and decisions (JSON)
+          </Button>
+          <Button
+            data-testid="export-json"
+            icon={<Download size={16} aria-hidden="true" />}
+            disabled={!built.snap}
+            onClick={() => {
+              if (!built.snap) return
+              const body = exportSnapshot(built.snap, settings.filters, [])
+              downloadText(
+                'synthetic-tables-' + day + '.json',
+                JSON.stringify(body, null, 2),
+                'application/json',
+              )
+              announce('All tables saved as a file on this device. Nothing was sent.')
+            }}
+          >
+            All tables (JSON)
+          </Button>
+          <Button
+            data-testid="export-csv"
+            icon={<Download size={16} aria-hidden="true" />}
+            disabled={!built.tables}
+            onClick={() => {
+              downloadText('synthetic-' + table + '-' + day + '.csv', csv(rows), 'text/csv;charset=utf-8')
+              announce('Table ' + table + ' saved as CSV on this device. Nothing was sent.')
+            }}
+          >
+            This table (CSV)
+          </Button>
+        </div>
+      </Card>
+      <Card title="Raw tables">
+        {built.error ? (
+          <p className="dr-muted">
+            <Info size={14} aria-hidden="true" /> Tables are not available for this scenario yet (
+            {built.error}).
+          </p>
+        ) : (
+          <>
+            <Select<TableName>
+              label="Table"
+              testid="table-select"
+              value={table}
+              options={tableNames.map((t) => ({ value: t, label: t + ' (' + built.tables![t].length + ')' }))}
+              onChange={setTable}
+            />
+            <p className="dr-muted">{dictionary[table]}</p>
+            <p className="dr-muted">
+              {rows.length === 0
+                ? 'No rows for the current filter.'
+                : 'Showing ' +
+                  shown.length +
+                  ' of ' +
+                  rows.length +
+                  ' rows. Empty cells are unknown, not zero.'}
+            </p>
+            {rows.length > 0 && (
+              <div
+                className="dr-scroll dr-scroll-tall"
+                tabIndex={0}
+                role="region"
+                aria-label={'Table ' + table}
+              >
+                <table className="dr-table dr-table-raw" data-testid="raw-table">
+                  <thead>
+                    <tr>
+                      {columns.map((c) => (
+                        <th key={c} scope="col">
+                          {c}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((r, i) => (
+                      <tr key={i}>
+                        {columns.map((c) => (
+                          <td key={c}>{stringify(r[c])}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </Card>
+      <p className="dr-muted dr-foot">
+        <FlaskConical size={14} aria-hidden="true" /> Scenario {settings.mode}, report day {day}, read at{' '}
+        {String(settings.clock).padStart(2, '0')}:00.
+      </p>
+    </>
+  )
+}
+
+// ---------- sample-file import ----------
+type Check =
+  | { kind: 'idle' }
+  | { kind: 'ok'; name: string; rows: SampleRow[]; warnings: string[] }
+  | { kind: 'error'; name: string; errors: ValidationError[] }
+function ImportTab() {
+  const { whatIf, announce, go } = useV3()
+  const [text, setText] = useState('')
+  const [name, setName] = useState('')
+  const [check, setCheck] = useState<Check>({ kind: 'idle' })
+  const [applied, setApplied] = useState<string[]>([])
+  function run(body: string, label: string) {
+    const result = validateSampleFile(body)
+    setApplied([])
+    if (result.ok) setCheck({ kind: 'ok', name: label, rows: result.rows, warnings: result.warnings })
+    else setCheck({ kind: 'error', name: label, errors: result.errors })
+    announce(
+      result.ok
+        ? 'File accepted: ' + result.rows.length + (result.rows.length === 1 ? ' row' : ' rows') + ' ready.'
+        : 'File rejected with ' +
+            result.errors.length +
+            (result.errors.length === 1 ? ' error.' : ' errors.'),
+    )
+  }
+  async function onFile(file: File | undefined) {
+    if (!file) return
+    setName(file.name)
+    const body = await file.text()
+    setText(body)
+    run(body, file.name)
+  }
+  function apply() {
+    if (check.kind !== 'ok') return
+    const knobs = toKnobs(check.rows) as Partial<Record<Case, Knobs>>
+    const ids = Object.keys(knobs) as Case[]
+    for (const id of ids) whatIf(id, knobs[id] ?? null)
+    setApplied(ids)
+    announce('Applied as what-ifs for ' + ids.join(', ') + '. Reset them under Scenarios.')
+  }
+  return (
+    <div className="dr-body" data-testid="import-sample">
+      <Card
+        title="Sample-file import"
+        note="Accepts only the labelled synthetic sample format. The file is checked in this browser; nothing is uploaded or sent anywhere."
+      >
+        <div className="dr-actions">
+          <Button
+            data-testid="import-download"
+            icon={<Download size={16} aria-hidden="true" />}
+            onClick={() => downloadText('synthetic-sample-file.json', sampleFile(), 'application/json')}
+          >
+            Download sample file
+          </Button>
+          <Button data-testid="import-use-sample" onClick={() => setText(sampleFile())}>
+            Paste the sample below
+          </Button>
+        </div>
+        <label className="dr-file">
+          <span>Choose a local file (JSON)</span>
+          <input
+            type="file"
+            accept=".json,application/json"
+            data-testid="import-file"
+            onChange={(e) => {
+              void onFile(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+        </label>
+        <label className="dr-field dr-field-wide">
+          <span>Or paste the file content</span>
+          <textarea
+            data-testid="import-text"
+            rows={8}
+            spellCheck={false}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              setName('')
+            }}
+          />
+        </label>
+        <div className="dr-actions">
+          <Button
+            variant="primary"
+            data-testid="import-check"
+            disabled={!text.trim()}
+            onClick={() => run(text, name || 'Pasted text')}
+          >
+            Check file
+          </Button>
+        </div>
+      </Card>
+      {check.kind === 'error' && (
+        <UCard className="dr-card dr-errors" tone="bad" stripe role="alert" data-testid="import-errors">
+          <h2>
+            <ShieldAlert size={18} aria-hidden="true" /> File rejected: {check.name}
+          </h2>
+          <p className="dr-muted">Nothing was applied. Fix these points and check again.</p>
+          <ul className="dr-list">
+            {check.errors.map((e, i) => (
+              <li key={i}>
+                <code>{e.path}</code> {e.message}
+              </li>
+            ))}
+          </ul>
+        </UCard>
+      )}
+      {check.kind === 'ok' && (
+        <UCard className="dr-card" tone="good" stripe data-testid="import-ok">
+          <h2>
+            <CheckCircle2 size={18} aria-hidden="true" /> File accepted: {check.name}
+          </h2>
+          <p className="dr-muted">
+            Rows replace the inputs of their scope as what-ifs. The same rules then recompute every decision.
+          </p>
+          <div className="dr-scroll" tabIndex={0} role="region" aria-label="Accepted rows">
+            <table className="dr-table">
+              <thead>
+                <tr>
+                  <th scope="col">Scope</th>
+                  <th scope="col">Matched spend</th>
+                  <th scope="col">Verified</th>
+                  <th scope="col">Matched count</th>
+                  <th scope="col">Mapping check</th>
+                  <th scope="col">Mature</th>
+                </tr>
+              </thead>
+              <tbody>
+                {check.rows.map((r) => (
+                  <tr key={r.scope_id}>
+                    <td>{r.scope_id}</td>
+                    <td>{eur(r.matched_spend)}</td>
+                    <td>{r.verified_acquisitions}</td>
+                    <td>{r.matched_count}</td>
+                    <td>{r.mapping_check}</td>
+                    <td>{r.cohort_mature ? 'Yes' : 'No'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {check.warnings.length > 0 && (
+            <ul className="dr-list dr-warnings">
+              {check.warnings.map((w, i) => (
+                <li key={i}>
+                  <Info size={14} aria-hidden="true" /> {w}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="dr-actions">
+            <Button
+              variant="primary"
+              data-testid="import-apply"
+              disabled={applied.length > 0}
+              onClick={apply}
+            >
+              Apply as what-ifs
+            </Button>
+            {applied.length > 0 && (
+              <Button data-testid="import-view" onClick={() => go('/')}>
+                See the brief
+              </Button>
+            )}
+          </div>
+          {applied.length > 0 && <p className="dr-muted">Applied to {applied.join(', ')}.</p>}
+        </UCard>
+      )}
+    </div>
+  )
+}

@@ -2,25 +2,29 @@ import {
   Btn,
   Drawer,
   Empty,
+  Flag,
   LinkButton,
   Note,
   PageTitle,
   Person,
   Pick,
-  QueueMark,
   SearchBox,
   Tabs,
   Tag,
-  Where,
   type Tone,
 } from '@/components/Common'
+import { Chips, KindTag, Scope, StoryRow } from '@/components/Story'
 import { Card } from '@/components/ui/card'
 import { Form } from '@/components/ui/form'
 import { Textarea } from '@/components/ui/textarea'
 import { download, useHub, type Detail } from '@/state/hub'
 import { activeActions, draft, makePlan, record, terminal } from '@shared/decisions'
 import { formatDay, localDateTime, ownerName, scopeFor } from '@shared/domain'
+import { calculateSignals, order, type Signal } from '@shared/engine'
+import { getSnapshot } from '@shared/fixtures'
 import {
+  defaults,
+  initial,
   roles,
   statuses,
   type Action,
@@ -29,10 +33,27 @@ import {
   type Role,
   type Status,
 } from '@shared/schema'
+import { dayName, partFor, themeFor } from '@shared/story'
 import { csv } from '@shared/tables'
-import { Check, ClipboardCheck, Download, FlaskConical, Plus } from 'lucide-react'
-import { useState } from 'react'
+import {
+  Check,
+  CircleCheck,
+  ClipboardCheck,
+  ClipboardCopy,
+  Clock3,
+  Download,
+  FilePenLine,
+  FileText,
+  FlaskConical,
+  Inbox,
+  PauseCircle,
+  Search,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
+
 export function Audit({ action: a }: { action: Action }) {
   return (
     <section className="flow">
@@ -49,7 +70,7 @@ export function Audit({ action: a }: { action: Action }) {
             </div>
             <p>{e.reason}</p>
             <div className="subtle">
-              {e.actor} · {e.event} · Due {formatDay(e.next.due, false, true)}
+              {ownerName[e.actor]} · {e.event} · Due {formatDay(e.next.due, false, true)}
             </div>
             {e.next.learning && <p>Learning: {e.next.learning}</p>}
             <details>
@@ -80,11 +101,11 @@ const fields: [keyof Experiment, string][] = [
   ['hypothesis', 'Hypothesis'],
   ['eligibility', 'Eligible aggregate units'],
   ['design', 'Design and interference check'],
-  ['primary_metric', 'Primary measure'],
+  ['primary_metric', 'Pre-registered primary measure'],
   ['guardrails', 'Guardrails'],
   ['success_rule', 'Success rule'],
   ['stop_rule', 'Stop rule'],
-  ['hypothetical_result', 'Hypothetical result'],
+  ['hypothetical_result', 'Hypothetical result (leave blank until concluded)'],
 ]
 function PlanEditor({ value: p, onChange }: { value: Experiment; onChange: (p: Experiment) => void }) {
   return (
@@ -102,6 +123,7 @@ function PlanEditor({ value: p, onChange }: { value: Experiment; onChange: (p: E
           {label}
           <Textarea
             aria-label={label}
+            data-testid={'plan-' + f}
             maxLength={1200}
             value={p[f]}
             required={f !== 'hypothetical_result' || p.status === 'Concluded'}
@@ -113,16 +135,25 @@ function PlanEditor({ value: p, onChange }: { value: Experiment; onChange: (p: E
     </div>
   )
 }
-export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review' }> }) {
-  const { signals, state, open, saveActions, snapshot, go, locked, storage } = useHub()
+const verbs: Partial<Record<Status, string>> = { Deferred: 'defer', Rejected: 'reject', Resolved: 'resolve' }
+const needsReason = (s: Status) => s in verbs
+const testable = (rule: string) => !['R05', 'R06', 'R08'].includes(rule)
+// One short form. Saving writes a local review draft in this browser only: no message, no assignment
+// outside it, no change to any campaign. A second save on the same signal updates the same review.
+export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review' | 'plan' }> }) {
+  const { signals, state, open, saveActions, snapshot, go, locked, storage, storyOf, filters } = useHub()
+  const planning = detail.type === 'plan'
   const a = detail.action,
     s = detail.signal ?? signals.find((v) => v.id === a?.signal_id)
-  const start = a ?? draft(s!)
+  const v = s ? storyOf(s) : null
+  const first = s ? draft(s) : null
+  const start = a ?? {
+    ...first!,
+    next_step: s!.rule === 'R08' ? s!.next : (v!.parts[0]?.check ?? s!.next),
+  }
   const [owner, setOwner] = useState<Role>(start.owner)
-  const [status, setStatus] = useState<Status>(detail.status ?? start.status)
-  const [plan, setPlan] = useState<Experiment | null>(
-    start.plan ?? (s && detail.experiment ? makePlan(s) : null),
-  )
+  const [status, setStatus] = useState<Status>((detail.type === 'review' && detail.status) || start.status)
+  const [plan, setPlan] = useState<Experiment | null>(start.plan ?? (s && planning ? makePlan(s) : null))
   const [confirmation, setConfirmation] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState<Action | null>(null)
@@ -136,7 +167,7 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
     },
   })
   const rule = s?.rule ?? a!.rule
-  const evidenceOnly = ['R05', 'R06', 'R08'].includes(rule)
+  const due = form.watch('due')
   const confirmNeeded =
     (a?.status !== status && status !== 'Draft') ||
     (!!a && a?.status !== status) ||
@@ -145,12 +176,17 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
   const superseded = !!h?.superseded.length && !s
   const close = () => open(null)
   const submit = form.handleSubmit(async (data) => {
-    if (!data.reason.trim() || !data.next_step.trim() || !data.measure.trim()) {
-      setError('Enter a reason, next check and success measure.')
+    const note = data.reason.trim()
+    if (needsReason(status) && !note) {
+      setError('Add a short reason. It is required to ' + verbs[status] + ' a review.')
+      return
+    }
+    if (!data.next_step.trim() || !data.measure.trim()) {
+      setError('Enter the next check and what would change the reading.')
       return
     }
     if (plan && fields.some(([k]) => k !== 'hypothetical_result' && !plan[k].trim())) {
-      setError('Complete the experiment criteria before saving.')
+      setError('Complete the test plan criteria before saving.')
       return
     }
     if (locked) {
@@ -166,6 +202,20 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
         action_id: start.action_id,
         signal_id: start.signal_id,
         ...data,
+        // A note is optional. An empty one is stored as a plain description of what was saved.
+        reason:
+          note ||
+          (planning
+            ? a?.plan
+              ? 'Measurement test plan updated.'
+              : 'Measurement test plan proposed.'
+            : !a
+              ? 'Review draft created from the brief.'
+              : a.status !== status
+                ? 'Status changed to ' + status + '.'
+                : a.owner !== owner
+                  ? 'Responsible role changed to ' + ownerName[owner] + '.'
+                  : 'Review updated.'),
         owner,
         status,
         plan,
@@ -180,17 +230,27 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
     }
   })
   const where = s?.scope ?? scopeFor(a!.scenario_id)
+  const headline = v?.headline ?? a!.title
   if (saved)
     return (
       <Drawer
-        title="Review recorded"
-        subtitle={<Where scope={where} />}
+        title={planning ? 'Test plan saved' : a ? 'Review updated' : 'Review draft saved'}
+        subtitle={headline}
         close={close}
         footer={
           <>
-            <Btn onClick={close}>Done</Btn>
-            <Btn kind="default" id="go-to-board" onClick={() => go('actions')}>
-              View action board
+            <Btn onClick={close} id="review-done">
+              Done
+            </Btn>
+            <Btn
+              kind="default"
+              id="go-to-board"
+              onClick={() => {
+                landing.saved = true
+                go('actions')
+              }}
+            >
+              Open My work
             </Btn>
           </>
         }
@@ -198,33 +258,54 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
         <div className="flow roomy">
           <Note kind="teal">
             <b>
-              {saved.status} · {ownerName[saved.owner]}
+              {saved.status} · {ownerName[saved.owner]} · review by {formatDay(saved.due)}
             </b>
             <p>{saved.next_step}</p>
           </Note>
-          <Audit action={saved} />
-          <p className="subtle">
-            No notification was sent.{' '}
+          <p className="subtle" data-testid="saved-local">
+            Saved as a local draft. No message was sent and nobody was assigned outside this browser.{' '}
             {storage === 'browser'
-              ? 'This review belongs to this browser only.'
+              ? 'It stays in this browser only and is not shared with teammates.'
               : 'Export before leaving this tab.'}
           </p>
+          <Audit action={saved} />
         </div>
       </Drawer>
     )
+  const mine = v ? partFor(v, filters.role) : undefined
   return (
     <Drawer
-      title={a ? 'Update review' : rule === 'R08' ? 'Record observation' : 'Assign review'}
-      subtitle={<Where scope={where} full />}
+      title={
+        planning
+          ? 'Plan a measurement test'
+          : a
+            ? 'Update review'
+            : rule === 'R08'
+              ? 'Log observation'
+              : 'Create review draft'
+      }
+      subtitle={
+        s && v ? (
+          <Scope signal={s} story={v} />
+        ) : (
+          <span className="story-scope">
+            <Flag market={where.market} />
+            <span>
+              {where.market} · {where.product} · {themeFor(where.theme)}
+            </span>
+          </span>
+        )
+      }
       close={close}
       footer={
         <>
           <Btn
+            id="cancel-review"
             onClick={() =>
               confirmation ? setConfirmation(false) : s ? open({ type: 'signal', signal: s }) : close()
             }
           >
-            {confirmation ? 'Back to edit' : 'Cancel'}
+            {confirmation ? 'Back to edit' : s ? 'Back to evidence' : 'Cancel'}
           </Btn>
           <Btn
             icon={Check}
@@ -235,50 +316,66 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
             disabled={form.formState.isSubmitting}
           >
             {form.formState.isSubmitting
-              ? 'Recording…'
+              ? 'Saving…'
               : confirmation
                 ? 'Confirm decision'
                 : confirmNeeded
                   ? 'Review decision'
-                  : a
-                    ? 'Save changes'
-                    : 'Save draft'}
+                  : planning
+                    ? 'Save test plan'
+                    : a
+                      ? 'Save changes'
+                      : 'Save review draft'}
           </Btn>
         </>
       }
     >
       <Form {...form}>
         <form id="decision-form" onSubmit={submit} className="flow roomy">
-          <div>
-            <h3>{s?.title ?? a?.title}</h3>
-            <p>{s?.proof ?? a?.excerpt}</p>
+          <div className="draft-summary" data-testid="draft-summary">
+            <h3>{headline}</h3>
+            {v ? <Chips story={v} /> : <p>{a?.excerpt}</p>}
+            {a && (
+              <p className="subtle">
+                Report day {formatDay(a.report_date, false, true)} ·{' '}
+                {s ? 'active in today’s brief' : 'not active in today’s brief'}
+              </p>
+            )}
           </div>
+          {!confirmation && (
+            <p className="local-note" data-testid="draft-local">
+              <ShieldCheck size={14} />
+              {planning
+                ? 'Saved in this browser only. Nothing runs from here, no teammate is contacted and no campaign is changed.'
+                : 'Saved in this browser only. No teammate is contacted and no campaign is changed.'}
+            </p>
+          )}
           {a && !s && (
             <Note kind="blue">
               {superseded
-                ? 'The late backfill supersedes the partial cohort.'
-                : 'This signal is not active in the current replay.'}{' '}
-              Its original review history is retained.
+                ? 'A later report replaced the partial cohort this review was based on.'
+                : 'This signal is not active in the current brief.'}{' '}
+              Its original review history is kept.
             </Note>
           )}
           {confirmation ? (
             <div className="flow">
               <Note kind="amber">
                 <b>Confirm {status.toLowerCase()}?</b> This adds a local audit entry only. It does not notify
-                anyone or execute a change.
+                anyone or change anything outside this browser.
               </Note>
               <dl className="details-list">
                 <div>
-                  <dt>Role</dt>
+                  <dt>Responsible role</dt>
                   <dd>{ownerName[owner]}</dd>
                 </div>
                 <div>
-                  <dt>Due date</dt>
-                  <dd>{form.getValues('due')}</dd>
+                  <dt>Review by</dt>
+                  <dd>{/^\d{4}-\d{2}-\d{2}$/.test(due) ? dayName(due, true) : due}</dd>
                 </div>
                 <div>
-                  <dt>Reason</dt>
-                  <dd>{form.getValues('reason')}</dd>
+                  <dt>{needsReason(status) ? 'Reason' : 'Note'}</dt>
+                  <dd>{form.getValues('reason') || 'No note added'}</dd>
                 </div>
                 <div>
                   <dt>Next check</dt>
@@ -286,52 +383,95 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
                 </div>
               </dl>
             </div>
+          ) : planning ? (
+            <>
+              {plan && testable(rule) ? (
+                <>
+                  <Note>
+                    A plan for a human-reviewed, aggregate comparison. Nothing runs from here and results stay
+                    blank until a fictional conclusion is recorded.
+                  </Note>
+                  <PlanEditor value={plan} onChange={setPlan} />
+                </>
+              ) : (
+                <Note kind="amber">
+                  {rule === 'R08'
+                    ? 'Too little data for a test. Collect adequate evidence first.'
+                    : testable(rule)
+                      ? 'This signal is not active in the current brief, so a new test cannot be planned from it.'
+                      : 'Resolve the data issue before planning a test.'}
+                </Note>
+              )}
+              <label className="field">
+                Note <span className="optional-mark">optional</span>
+                <Textarea
+                  data-testid="input-reason"
+                  aria-label="Note"
+                  {...form.register('reason')}
+                  maxLength={800}
+                  rows={2}
+                  placeholder="Fictional notes only."
+                />
+              </label>
+            </>
           ) : (
             <>
               <div className="fields-two">
                 <div className="field">
-                  Owner role
+                  Responsible role
                   <Pick
                     wide
-                    label="Owner role"
+                    label="Responsible role"
                     value={owner}
                     onPick={setOwner}
                     options={roles.map((r) => ({ value: r, label: ownerName[r] }))}
                   />
                 </div>
                 <label className="field">
-                  Due date
+                  Review by
                   <input
                     {...form.register('due')}
                     required
-                    aria-label="Due date"
+                    aria-label="Review by"
                     data-testid="input-due"
                     min={s?.report_date ?? a!.report_date}
                     type="date"
                   />
+                  {/^\d{4}-\d{2}-\d{2}$/.test(due) && (
+                    <small className="field-echo" data-testid="due-echo">
+                      {dayName(due, true)}
+                    </small>
+                  )}
                 </label>
                 <div className="field">
-                  Decision state
-                  <Pick label="Decision state" wide options={statuses} value={status} onPick={setStatus} />
+                  Status
+                  <Pick label="Status" wide options={statuses} value={status} onPick={setStatus} />
                 </div>
               </div>
+              {v && v.parts.length > 1 && (
+                <div className="field" data-testid="supporting">
+                  Supporting reviewers
+                  <ul className="support-list">
+                    {v.parts.slice(1).map((p) => (
+                      <li key={p.role}>
+                        <Person role={p.role} full />
+                        <span>{p.short}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {mine && (
+                <p className="your-part-note" data-testid="draft-your-part">
+                  <b>Your part ({mine.lead ? 'lead' : 'support'}):</b> {mine.check}
+                </p>
+              )}
               <label className="field">
-                Reason for decision{' '}
-                <Textarea
-                  required
-                  data-testid="input-reason"
-                  aria-label="Reason for decision"
-                  {...form.register('reason')}
-                  maxLength={800}
-                  rows={2}
-                  placeholder="Why does this need a review? Use fictional notes only."
-                />
-              </label>
-              <label className="field">
-                Next check{' '}
+                Suggested next check
                 <Textarea
                   readOnly={rule === 'R08'}
                   aria-label="Next check"
+                  data-testid="input-next"
                   required
                   {...form.register('next_step')}
                   maxLength={1200}
@@ -339,53 +479,70 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
                 />
               </label>
               <label className="field">
-                Success measure{' '}
+                {needsReason(status) ? (
+                  <>
+                    Reason <span className="required-mark">required to {verbs[status]}</span>
+                  </>
+                ) : (
+                  <>
+                    Note <span className="optional-mark">optional</span>
+                  </>
+                )}
                 <Textarea
-                  aria-label="Success measure"
-                  required
-                  {...form.register('measure')}
-                  maxLength={1200}
+                  data-testid="input-reason"
+                  aria-label={needsReason(status) ? 'Reason' : 'Note'}
+                  {...form.register('reason')}
+                  maxLength={800}
                   rows={2}
+                  placeholder={
+                    needsReason(status)
+                      ? 'Why is this review being ' + status.toLowerCase() + '? Fictional notes only.'
+                      : 'Anything the team should know. Fictional notes only.'
+                  }
                 />
               </label>
-              <label className="field">
-                Learning or hypothetical outcome{' '}
-                <Textarea
-                  aria-label="Learning or hypothetical outcome"
-                  {...form.register('learning')}
-                  maxLength={1200}
-                  rows={2}
-                  placeholder="Record what changed your interpretation."
-                />
-              </label>
-              {evidenceOnly ? (
-                <Note kind="amber">
-                  {rule === 'R08'
-                    ? 'Collect adequate evidence only.'
-                    : 'Integrity review only. Resolve the blocker before considering a test.'}
-                </Note>
-              ) : (
-                <section className="flow">
-                  <div className="split">
-                    <h3>Experiment plan</h3>
-                    {s && !plan && (
-                      <Btn icon={Plus} onClick={() => setPlan(makePlan(s))}>
-                        Add experiment
-                      </Btn>
-                    )}
-                    {plan && !a?.plan && (
-                      <LinkButton end={false} onClick={() => setPlan(null)}>
-                        Remove draft plan
-                      </LinkButton>
-                    )}
-                  </div>
-                  {plan && <PlanEditor value={plan} onChange={setPlan} />}
-                </section>
+              <details className="optional slim">
+                <summary>More detail (optional): what would change the reading, and what was learned</summary>
+                <div className="flow">
+                  <label className="field">
+                    What would change the reading
+                    <Textarea
+                      aria-label="What would change the reading"
+                      required
+                      {...form.register('measure')}
+                      maxLength={1200}
+                      rows={2}
+                    />
+                  </label>
+                  <label className="field">
+                    Learning <span className="optional-mark">optional</span>
+                    <Textarea
+                      aria-label="Learning"
+                      {...form.register('learning')}
+                      maxLength={1200}
+                      rows={2}
+                      placeholder="Record what changed your interpretation."
+                    />
+                  </label>
+                </div>
+              </details>
+              {s && testable(rule) && (
+                <div className="split plan-entry">
+                  <span className="subtle">
+                    {plan
+                      ? 'A measurement test plan is attached (' + plan.status + ').'
+                      : 'Want to test the idea properly?'}
+                  </span>
+                  <Btn
+                    icon={FlaskConical}
+                    id="plan-test"
+                    onClick={() => open({ type: 'plan', signal: s, action: a })}
+                  >
+                    {plan ? 'Edit measurement test' : 'Plan a measurement test'}
+                  </Btn>
+                </div>
               )}
               {a && <Audit action={a} />}
-              <p className="subtle">
-                Local simulation only. No teammates are contacted and no live actions are available.
-              </p>
             </>
           )}
           {error && (
@@ -398,14 +555,23 @@ export function ReviewForm({ detail }: { detail: Extract<Detail, { type: 'review
     </Drawer>
   )
 }
-const pages = ['Review board', 'Experiments', 'Learning log'] as const
+const pages = ['Reviews', 'Measurement tests', 'Learning log'] as const
 type Page = (typeof pages)[number]
-const lanes = ['To review', 'In progress', 'Deferred', 'Closed'] as const
-function lane(a: Action) {
+const lanes = ['Drafts', 'In progress', 'Deferred', 'Closed'] as const
+const laneLook: Record<(typeof lanes)[number], { icon: LucideIcon; tone: Tone; one: string }> = {
+  Drafts: { icon: FilePenLine, tone: 'slate', one: 'Draft' },
+  'In progress': { icon: Clock3, tone: 'blue', one: 'In progress' },
+  Deferred: { icon: PauseCircle, tone: 'amber', one: 'Deferred' },
+  Closed: { icon: CircleCheck, tone: 'teal', one: 'Closed' },
+}
+// Set when a review has just been saved, so My work opens on the saved reviews rather than the top.
+const landing = { saved: false }
+const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' })
+function lane(a: Action): (typeof lanes)[number] {
   return terminal(a)
     ? 'Closed'
     : a.status === 'Draft'
-      ? 'To review'
+      ? 'Drafts'
       : a.status === 'Deferred'
         ? 'Deferred'
         : 'In progress'
@@ -421,16 +587,48 @@ function statusKind(status: Status): Tone {
           ? 'slate'
           : 'blue'
 }
+// Rebuild the signal exactly as it stood on the review's own report day, from the original fixture.
+function original(
+  a: Action,
+): { signal: Signal; history: ReturnType<typeof getSnapshot>['histories'][number] } | null {
+  try {
+    const mode = ['C2', 'F2', 'H2'].includes(a.scenario_id) ? a.scenario_id : 'meeting'
+    const snap = getSnapshot({
+      ...initial,
+      mode,
+      focus: a.scenario_id,
+      filters: { ...defaults, day: a.report_date },
+    })
+    const signal = calculateSignals(snap).find((s) => s.id === a.signal_id)
+    const history = snap.histories.find((h) => h.scope.id === a.scenario_id)
+    return signal && history ? { signal, history } : null
+  } catch {
+    return null
+  }
+}
 export function Actions() {
-  const { snapshot, actions, signals, open, explore, filters, state, storage } = useHub()
-  const [page, set] = useState<Page>('Review board')
+  const {
+    snapshot,
+    actions,
+    signals,
+    open,
+    explore,
+    filters,
+    state,
+    storage,
+    storyOf,
+    brief,
+    copy,
+    inspect,
+  } = useHub()
+  const [page, set] = useState<Page>('Reviews')
   const [status, setStatus] = useState('All')
   const [owner, setOwner] = useState('All')
-  const [allModes, setModes] = useState(false),
-    [examples, showExamples] = useState(true)
+  const [history, showHistory] = useState(false)
   const [q, setQ] = useState('')
-  const rows = (allModes ? activeActions(state.actions, snapshot, filters, true) : actions)
-    .filter((a) => examples || a.source_id !== 'sample-review')
+  const all = history ? activeActions(state.actions, snapshot, filters, true) : actions
+  const rows = all
+    .filter((a) => history || a.source_id !== 'sample-review')
     .filter(
       (a) =>
         (owner === 'All' || a.owner === owner) &&
@@ -440,34 +638,68 @@ export function Actions() {
           .toLowerCase()
           .includes(q.toLowerCase()),
     )
+  const hidden = activeActions(state.actions, snapshot, filters, true).length - rows.length
   const plans = rows.filter((a) => a.plan)
   const logs = rows
     .flatMap((a) => a.history.map((e) => ({ action: a, e })))
     .sort((a, b) => b.e.time.localeCompare(a.e.time))
-  const edit = (action: Action, status?: Status) => open({ type: 'review', action, status })
+  const edit = (action: Action, status?: Status) =>
+    open({ type: 'review', action, signal: signals.find((s) => s.id === action.signal_id), status })
   const out =
-    page === 'Review board'
+    page === 'Reviews'
       ? rows.map((a) => ({ ...a }))
-      : page === 'Experiments'
+      : page === 'Measurement tests'
         ? plans.map((a) => ({ signal_id: a.signal_id, owner: a.owner, ...a.plan }))
         : logs.map(({ action, e }) => ({ signal_id: action.signal_id, ...e }))
   const assigned = new Set(actions.map((v) => v.signal_id))
-  const pending = signals.filter((s) => !assigned.has(s.id))
-  const proposals = pending.filter((v) => v.queue === 'Review')
-  const empty = page === 'Experiments' ? plans.length === 0 : rows.length === 0
+  const pending = [...signals].sort(order).filter((s) => !assigned.has(s.id))
+  const mine = actions.filter((a) => a.source_id !== 'sample-review')
+  useEffect(() => {
+    if (!landing.saved) return
+    landing.saved = false
+    // After the page has moved to the top for the new view.
+    window.setTimeout(() => jump('saved-reviews'), 0)
+  })
+  const proposals = signals.filter((v) => v.queue === 'Review')
+  const view = (a: Action) => {
+    const live = signals.find((s) => s.id === a.signal_id)
+    if (live) return inspect(live)
+    const old = original(a)
+    if (old) open({ type: 'signal', signal: old.signal, history: old.history })
+    else edit(a)
+  }
   return (
     <>
       <PageTitle
-        title="Actions & Experiments"
+        title="My work"
         subtitle={
           storage === 'browser'
-            ? 'Decisions stay in this browser. No changes or messages are sent.'
-            : 'Session-local decisions. Export before leaving this tab.'
+            ? 'Local review drafts, saved in this browser only. Nothing is sent, assigned or shared with teammates.'
+            : 'Session-only review drafts. Export before leaving this tab.'
         }
       >
+        <Btn
+          icon={ClipboardCopy}
+          kind="default"
+          id="copy-brief"
+          onClick={() => copy(brief(), 'Team brief')}
+          title="Copy a plain-text summary of the signals in view"
+        >
+          Copy team brief
+        </Btn>
+        <Btn
+          icon={FileText}
+          id="download-brief"
+          onClick={() =>
+            download('synthetic-team-brief-' + filters.day + '.txt', brief(), 'text/plain;charset=utf-8')
+          }
+        >
+          Download brief
+        </Btn>
         {out.length > 0 && (
           <Btn
             icon={Download}
+            id="export-csv"
             onClick={() =>
               download('synthetic-' + page.replaceAll(' ', '-') + '-' + filters.day + '.csv', csv(out))
             }
@@ -475,20 +707,100 @@ export function Actions() {
             Export CSV
           </Btn>
         )}
-        <Btn kind="default" icon={Plus} onClick={() => explore()}>
-          Review a signal
-        </Btn>
       </PageTitle>
+      <nav className="today-strip work-strip" aria-label="My work at a glance" data-testid="work-strip">
+        <button
+          className="strip-item teal"
+          data-testid="jump-awaiting"
+          onClick={() => jump('awaiting')}
+          title="Jump to signals with no review yet"
+        >
+          <Inbox size={16} />
+          <b>{pending.length}</b>
+          <span>Awaiting a decision</span>
+        </button>
+        {lanes.map((l) => {
+          const n = mine.filter((a) => lane(a) === l).length
+          const { icon: Icon, tone, one } = laneLook[l]
+          return (
+            <button
+              key={l}
+              className={'strip-item ' + tone + (n ? '' : ' none')}
+              data-testid={'jump-' + l.toLowerCase().replace(' ', '-')}
+              onClick={() => {
+                set('Reviews')
+                jump('saved-reviews')
+              }}
+              title="Jump to saved reviews"
+            >
+              <Icon size={16} />
+              <b>{n}</b>
+              <span>{n === 1 ? one : l}</span>
+            </button>
+          )
+        })}
+      </nav>
+      <section className="work-section" id="awaiting" data-testid="awaiting">
+        <div className="section-heading tight">
+          <h2>
+            Awaiting a decision
+            <span className="count">{pending.length}</span>
+          </h2>
+          <span className="subtle">
+            {filters.role === 'All'
+              ? 'Today’s signals with no review yet.'
+              : 'Today’s signals where ' +
+                ownerName[filters.role] +
+                ' leads or supports, with no review yet.'}
+          </span>
+        </div>
+        {pending.length ? (
+          <div className="story-list">
+            {pending.map((s) => (
+              <StoryRow key={s.id} signal={s}>
+                <Btn
+                  kind={s.queue === 'Watch' ? 'outline' : 'default'}
+                  id={'draft-' + s.scope.id}
+                  icon={FilePenLine}
+                  onClick={() => open({ type: 'review', signal: s })}
+                >
+                  {storyOf(s).cta}
+                </Btn>
+              </StoryRow>
+            ))}
+          </div>
+        ) : (
+          <Card>
+            <Empty
+              icon={ClipboardCheck}
+              title={signals.length ? 'Every signal in view has a review' : 'Nothing is waiting'}
+              body={
+                signals.length
+                  ? 'Open a review below to change its status, role or date.'
+                  : 'No signal in this scope needs a decision today.'
+              }
+            >
+              <Btn icon={Search} onClick={() => explore()}>
+                Explore signals
+              </Btn>
+            </Empty>
+          </Card>
+        )}
+      </section>
+      <div className="section-heading tight" id="saved-reviews">
+        <h2>Saved reviews</h2>
+        <span className="subtle">Your local drafts and their status. Examples are off by default.</span>
+      </div>
       <Tabs
         values={pages}
         value={page}
         onPick={set}
-        name="Decision views"
+        name="Work views"
         render={(p) => (
           <>
             {p}
             <span className="count">
-              {p === 'Experiments' ? plans.length : p === 'Learning log' ? logs.length : rows.length}
+              {p === 'Measurement tests' ? plans.length : p === 'Learning log' ? logs.length : rows.length}
             </span>
           </>
         )}
@@ -496,96 +808,106 @@ export function Actions() {
       <div className="toolbar">
         <SearchBox label="Find a review" value={q} onChange={setQ} />
         <Pick
-          label="Assigned role"
-          options={[{ value: 'All', label: 'All assignees' }, ...roles]}
+          label="Responsible role"
+          options={[
+            { value: 'All', label: 'Any role' },
+            ...roles.map((r) => ({ value: r, label: ownerName[r] })),
+          ]}
           value={owner}
           onPick={setOwner}
         />
         <Pick
           label="Status"
-          options={[{ value: 'All', label: 'All states' }, ...statuses]}
+          options={[{ value: 'All', label: 'Any status' }, ...statuses]}
           value={status}
           onPick={setStatus}
         />
-        {(allModes || snapshot.mode === 'meeting') && (
-          <label className="check">
-            <input type="checkbox" checked={examples} onChange={(e) => showExamples(e.target.checked)} />
-            Show sample reviews
-          </label>
-        )}
         <label className="check">
-          <input type="checkbox" checked={allModes} onChange={(e) => setModes(e.target.checked)} />
-          Include other replays
+          <input
+            type="checkbox"
+            data-testid="show-history"
+            checked={history}
+            onChange={(e) => showHistory(e.target.checked)}
+          />
+          Show examples and history{!history && hidden > 0 ? ' (' + hidden + ')' : ''}
         </label>
       </div>
-      {empty ? (
+      {(page === 'Measurement tests' ? plans.length === 0 : rows.length === 0) ? (
         <Card className="action-starter">
           <Empty
-            icon={page === 'Experiments' ? FlaskConical : ClipboardCheck}
+            icon={page === 'Measurement tests' ? FlaskConical : ClipboardCheck}
             title={
-              page === 'Experiments'
-                ? 'No experiment plans yet'
-                : state.actions.length
-                  ? 'No reviews in this scope'
-                  : 'Assign the first investigation'
+              page === 'Measurement tests'
+                ? 'No measurement tests planned'
+                : page === 'Learning log'
+                  ? 'Nothing logged yet'
+                  : 'No local reviews yet'
             }
             body={
-              page === 'Experiments'
-                ? 'Start with a reviewable signal, then add a hypothesis and guardrails.'
-                : state.actions.length
-                  ? 'Use the active report day, role or replay filters to find a saved review.'
-                  : 'Choose a signal to assign a lead, set a due date and record why it matters.'
+              page === 'Measurement tests'
+                ? 'Start from a signal that needs review, then describe the comparison, guardrails and stop rule.'
+                : 'Create a review draft from a signal above. Example reviews from earlier report days are under “Show examples and history”.'
             }
           >
-            {page === 'Experiments' && proposals.length > 0 ? (
+            {page === 'Measurement tests' && proposals.length > 0 ? (
               <Btn
-                onClick={() =>
-                  open({
-                    type: 'review',
-                    signal: proposals.find((s) => s.rule === 'R07') ?? proposals[0],
-                    experiment: true,
-                  })
-                }
+                id="plan-first"
+                icon={FlaskConical}
+                onClick={() => {
+                  const s = proposals.find((s) => s.rule === 'R07') ?? proposals[0]
+                  open({ type: 'plan', signal: s, action: actions.find((a) => a.signal_id === s.id) })
+                }}
               >
-                Draft a measurement test
+                Plan a measurement test
               </Btn>
             ) : null}
           </Empty>
         </Card>
-      ) : page === 'Review board' ? (
-        <div className="lanes">
+      ) : page === 'Reviews' ? (
+        <div className="lanes" data-testid="lanes">
           {lanes.map((l) => {
             const items = rows.filter((r) => lane(r) === l)
             return (
-              <section key={l}>
+              <section key={l} data-testid={'lane-' + l}>
                 <div className="split">
                   <h3>{l}</h3>
                   <span className="count">{items.length}</span>
                 </div>
                 {items.length === 0 ? (
-                  <span className="lane-empty">No reviews</span>
+                  <span className="lane-empty">None</span>
                 ) : (
                   items.map((a) => {
                     const live = signals.find((s) => s.id === a.signal_id)
+                    const where = scopeFor(a.scenario_id)
+                    const sample = a.source_id === 'sample-review'
                     return (
-                      <button
-                        className="task"
-                        key={a.action_id}
-                        data-testid={'review-' + a.scenario_id}
-                        onClick={() => edit(a)}
-                      >
+                      <div className="task v2" key={a.action_id} data-testid={'review-' + a.scenario_id}>
                         <div className="split">
                           <Tag kind={statusKind(a.status)}>{a.status}</Tag>
-                          <span className="rule">{a.rule}</span>
+                          {sample ? <Tag kind="slate">Example</Tag> : live ? <KindTag signal={live} /> : null}
                         </div>
-                        <h3>{a.title}</h3>
-                        <Where scope={scopeFor(a.scenario_id)} />
+                        <button
+                          className="task-title"
+                          onClick={() => edit(a)}
+                          data-testid={'open-review-' + a.scenario_id}
+                        >
+                          {live ? storyOf(live).headline : a.title}
+                        </button>
+                        <span className="story-scope">
+                          <Flag market={where.market} />
+                          <span>
+                            {where.market} · {where.product} · {themeFor(where.theme)}
+                          </span>
+                        </span>
                         <p>{a.next_step}</p>
-                        {a.source_id === 'sample-review' ? (
-                          <div className="subtle">Sample · {formatDay(a.report_date)} report</div>
-                        ) : (
-                          !live && <div className="subtle">Not active in this replay · History retained</div>
-                        )}
+                        <div className="task-state">
+                          Report {formatDay(a.report_date)} ·{' '}
+                          {live ? (
+                            <b className="on">Active today</b>
+                          ) : (
+                            <span className="off">Not active today</span>
+                          )}
+                        </div>
                         <div className="split">
                           <Person role={a.owner} />
                           <span className="subtle">
@@ -593,7 +915,19 @@ export function Actions() {
                             {a.history.length === 1 ? 'entry' : 'entries'}
                           </span>
                         </div>
-                      </button>
+                        <div className="task-actions">
+                          <button
+                            className="textlink compact"
+                            data-testid={'original-' + a.scenario_id}
+                            onClick={() => view(a)}
+                          >
+                            View original evidence
+                          </button>
+                          <button className="textlink compact" onClick={() => edit(a)}>
+                            Update
+                          </button>
+                        </div>
+                      </div>
                     )
                   })
                 )}
@@ -601,24 +935,33 @@ export function Actions() {
             )
           })}
         </div>
-      ) : page === 'Experiments' ? (
+      ) : page === 'Measurement tests' ? (
         <div className="flow">
           {plans.map((a) => (
             <Card key={a.action_id} className="pad flow">
               <div className="split">
                 <h3>{a.title}</h3>
-                <Tag kind="blue">{a.plan!.status}</Tag>
+                <div className="flexwrap">
+                  {a.source_id === 'sample-review' && <Tag kind="slate">Example</Tag>}
+                  <Tag kind="blue">{a.plan!.status}</Tag>
+                </div>
               </div>
               <Person role={a.owner} />
               <dl className="details-list">
                 {fields.map(([k, label]) => (
                   <div key={k}>
                     <dt>{label}</dt>
-                    <dd>{a.plan![k] || 'Not recorded'}</dd>
+                    <dd>{a.plan![k] || 'Blank'}</dd>
                   </div>
                 ))}
               </dl>
-              <LinkButton onClick={() => edit(a)}>Edit review and plan</LinkButton>
+              <LinkButton
+                onClick={() =>
+                  open({ type: 'plan', action: a, signal: signals.find((s) => s.id === a.signal_id) })
+                }
+              >
+                Edit test plan
+              </LinkButton>
             </Card>
           ))}
         </div>
@@ -627,36 +970,16 @@ export function Actions() {
           {rows.map((r) => (
             <div className="flow" key={r.action_id}>
               <div className="split">
-                <h2>{r.title}</h2>
+                <h2>
+                  {r.title}
+                  {r.source_id === 'sample-review' && <Tag kind="slate">Example</Tag>}
+                </h2>
                 <LinkButton onClick={() => edit(r)}>Add learning</LinkButton>
               </div>
               <Audit action={r} />
             </div>
           ))}
         </Card>
-      )}
-      {page === 'Review board' && pending.length > 0 && (
-        <section className="flow">
-          <div className="section-heading">
-            <h2>Awaiting a decision</h2>
-            <LinkButton onClick={() => explore()}>All signals</LinkButton>
-          </div>
-          <Card className="pending-list">
-            {pending.map((s) => (
-              <div className="pending-row" key={s.id}>
-                <button className="pending-title" onClick={() => open({ type: 'signal', signal: s })}>
-                  <QueueMark signal={s} />
-                  <strong>{s.title}</strong>
-                  <Where scope={s.scope} />
-                </button>
-                <Person role={s.lead} />
-                <Btn data-testid={'draft-' + s.rule} onClick={() => open({ type: 'review', signal: s })}>
-                  {s.queue === 'Watch' ? 'Log observation' : 'Assign review'}
-                </Btn>
-              </div>
-            ))}
-          </Card>
-        </section>
       )}
     </>
   )

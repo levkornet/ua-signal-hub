@@ -1,4 +1,4 @@
-import { Btn, IconBtn, LinkButton, modeTitle, Note, Pick } from '@/components/Common'
+import { Btn, IconBtn, LinkButton, modeTitle, Note, Pick, Segments } from '@/components/Common'
 import { LayoutProvider, UndoControls } from '@/components/Tiles'
 import {
   Sidebar,
@@ -11,17 +11,29 @@ import {
   SidebarProvider,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { HubContext, useHub, type Detail, type Hub, type Segment, type View } from '@/state/hub'
+import {
+  download,
+  HubContext,
+  useHub,
+  type Detail,
+  type Hub,
+  type Origin,
+  type Segment,
+  type Tour as TourState,
+  type View,
+} from '@/state/hub'
 import { type Store } from '@/state/storage'
 import { Actions } from '@/views/Actions'
-import { Brief, Signals } from '@/views/Brief'
-import { Channels, Market, Matrix } from '@/views/Channels'
+import { Market } from '@/views/Channels'
 import { DataQA } from '@/views/DataQA'
 import { Details } from '@/views/Details'
+import { Explore } from '@/views/Explore'
 import { Lab } from '@/views/Lab'
+import { Today } from '@/views/Today'
+import { Tour } from '@/views/Tour'
 import { activeActions } from '@shared/decisions'
-import { belongs, days, formatDay, scopeFor, scopeRoles } from '@shared/domain'
-import { calculateSignals, scopedHistories } from '@shared/engine'
+import { belongs, days, formatDay, ownerName, scopeFor, scopeRoles, shift } from '@shared/domain'
+import { calculateSignals, evidenceChanged, scopedHistories, type Signal } from '@shared/engine'
 import { getSnapshot } from '@shared/fixtures'
 import {
   defaults,
@@ -29,62 +41,101 @@ import {
   markets,
   products,
   roles,
+  type Case,
   type Filters,
+  type History,
+  type Knobs,
   type Persisted,
   type Settings,
+  type Snapshot,
 } from '@shared/schema'
+import { buildStory, dayName, readLine, reportLine, teamBrief, type Story } from '@shared/story'
 import { type TableName } from '@shared/tables'
+import { guidedFor } from '@shared/whatif'
 import {
-  Activity,
+  ArrowLeft,
   AudioLines,
   BookOpen,
   CalendarDays,
-  ChartNoAxesCombined,
   CheckCheck,
+  ChevronDown,
   ChevronRight,
-  CircleHelp,
   ClipboardCheck,
+  Clock3,
   Database,
   FlaskConical,
   Globe2,
-  Grid2X2,
   Layers3,
   LayoutDashboard,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
+  Search,
   SlidersHorizontal,
-  Users,
+  UserRound,
+  Wrench,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useLocation } from 'wouter'
 
-const screens: Record<View, { label: string; icon: LucideIcon; component: () => JSX.Element }> = {
-  today: { label: 'Today', icon: LayoutDashboard, component: Brief },
-  signals: { label: 'Signal Explorer', icon: Activity, component: Signals },
-  actions: { label: 'Actions & Experiments', icon: ClipboardCheck, component: Actions },
-  channels: { label: 'Channels', icon: ChartNoAxesCombined, component: Channels },
-  matrix: { label: 'Cross-channel Matrix', icon: Grid2X2, component: Matrix },
-  market: { label: 'Market & Context', icon: Globe2, component: Market },
-  lab: { label: 'Scenario Lab', icon: FlaskConical, component: Lab },
-  data: { label: 'Data & QA', icon: Database, component: DataQA },
-}
-const groups: [string, View[]][] = [
-  ['Workspace', ['today', 'signals', 'actions']],
-  ['Intelligence', ['channels', 'matrix', 'market']],
-  ['Simulation', ['lab', 'data']],
+type Nav = { view: View; label: string; icon: LucideIcon; also?: View }
+// Four everyday destinations. The lab and the raw data tables sit in one collapsed Advanced group.
+const main: Nav[] = [
+  { view: 'today', label: 'Today', icon: LayoutDashboard },
+  { view: 'signals', label: 'Explore signals', icon: Search, also: 'matrix' },
+  { view: 'actions', label: 'My work', icon: ClipboardCheck },
+  { view: 'market', label: 'Market & channels', icon: Globe2, also: 'channels' },
 ]
+const advanced: Nav[] = [
+  { view: 'lab', label: 'Scenario Lab', icon: FlaskConical },
+  { view: 'data', label: 'Data & QA', icon: Database },
+]
+const titles: Record<View, string> = {
+  today: 'Today',
+  signals: 'Explore signals',
+  matrix: 'Compare metrics',
+  actions: 'My work',
+  market: 'Market & channels',
+  channels: 'Channel dashboards',
+  lab: 'Scenario Lab',
+  data: 'Data & QA',
+}
 function Navigation() {
-  const { view, go, signals, open, setSegment, cfg, storage, saving, locked } = useHub()
+  const { view, go, signals, open, setSegment, cfg, storage, saving, locked, tour } = useHub()
   const { isMobile, state, toggleSidebar, setOpenMobile } = useSidebar()
   const collapsed = !isMobile && state === 'collapsed'
+  const inAdvanced = advanced.some((n) => n.view === view)
+  const [more, setMore] = useState(inAdvanced)
+  useEffect(() => {
+    if (inAdvanced) setMore(true)
+  }, [inAdvanced])
   const navTo = (v: View) => {
     if (v === 'signals') setSegment('All')
     go(v)
     setOpenMobile(false)
+  }
+  const link = ({ view: v, label, icon: Icon, also }: Nav) => {
+    // The count describes the real brief, so it stays as it was while the demo tries a hypothetical.
+    const count = v === 'signals' ? (tour ? tour.count : signals.length) : 0
+    return (
+      <SidebarMenuItem key={v}>
+        <button
+          className="nav-link"
+          aria-current={v === view || also === view ? 'page' : undefined}
+          aria-label={label}
+          title={label}
+          data-testid={'nav-' + v}
+          onClick={() => navTo(v)}
+        >
+          <Icon size={18} />
+          <span>{label}</span>
+          {count > 0 && <strong>{count}</strong>}
+        </button>
+      </SidebarMenuItem>
+    )
   }
   return (
     <Sidebar collapsible="icon">
@@ -101,35 +152,36 @@ function Navigation() {
           </button>
           {isMobile && <IconBtn label="Close navigation" icon={X} onClick={toggleSidebar} />}
         </SidebarHeader>
+        {!collapsed && !isMobile && (
+          <div className="nav-marker">
+            <Marker />
+          </div>
+        )}
         <SidebarContent className="nav-content">
           <nav aria-label="Main navigation">
-            {groups.map(([label, views]) => (
-              <SidebarGroup key={label} className="nav-group">
-                <div className="nav-cap">{label}</div>
-                <SidebarMenu>
-                  {views.map((v) => {
-                    const { icon: Icon, label } = screens[v],
-                      count = v === 'signals' ? signals.length : 0
-                    return (
-                      <SidebarMenuItem key={v}>
-                        <button
-                          className="nav-link"
-                          aria-current={v === view ? 'page' : undefined}
-                          aria-label={label}
-                          title={label}
-                          data-testid={'nav-' + v}
-                          onClick={() => navTo(v)}
-                        >
-                          <Icon size={18} />
-                          <span>{label}</span>
-                          {count > 0 && <strong>{count}</strong>}
-                        </button>
-                      </SidebarMenuItem>
-                    )
-                  })}
-                </SidebarMenu>
-              </SidebarGroup>
-            ))}
+            <SidebarGroup className="nav-group">
+              <SidebarMenu>{main.map(link)}</SidebarMenu>
+            </SidebarGroup>
+            <SidebarGroup className="nav-group nav-advanced">
+              {!collapsed && (
+                <button
+                  className="nav-cap nav-toggle"
+                  aria-expanded={more}
+                  aria-controls="nav-advanced"
+                  data-testid="nav-advanced"
+                  onClick={() => setMore(!more)}
+                >
+                  <Wrench size={13} />
+                  Advanced
+                  {more ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+              )}
+              {(more || collapsed) && (
+                <div id="nav-advanced">
+                  <SidebarMenu>{advanced.map(link)}</SidebarMenu>
+                </div>
+              )}
+            </SidebarGroup>
           </nav>
         </SidebarContent>
         <SidebarFooter className="nav-foot">
@@ -151,8 +203,14 @@ function Navigation() {
             <button
               data-testid="active-mode"
               onClick={() => navTo('lab')}
-              title="Change simulation"
-              aria-label="Change simulation"
+              title={
+                cfg.mode === 'meeting'
+                  ? 'Meeting demo is the built-in example brief for ' +
+                    dayName(defaults.day, true) +
+                    '. Open Scenario Lab to try a what-if.'
+                  : 'Open Scenario Lab'
+              }
+              aria-label={'Scenario: ' + modeTitle(cfg.mode) + '. Open Scenario Lab'}
             >
               <FlaskConical size={19} />
               <div>
@@ -163,7 +221,7 @@ function Navigation() {
                     : saving
                       ? 'Saving locally…'
                       : storage === 'browser'
-                        ? 'Saved locally'
+                        ? 'Saved in this browser'
                         : storage === 'tab'
                           ? 'This tab only'
                           : 'Session only'}
@@ -183,18 +241,68 @@ function Navigation() {
     </Sidebar>
   )
 }
+const roleOptions = [
+  { value: 'All' as const, label: 'Whole team' },
+  ...roles.map((r) => ({ value: r, label: ownerName[r] })),
+]
+// The one persistent boundary marker. It sits under the brand, or in the header when the sidebar is closed.
+function Marker() {
+  return (
+    <span
+      className="demo-marker"
+      data-testid="synthetic-marker"
+      title="All records and decisions are simulated. No live systems are connected."
+    >
+      <span className="live-dot" />
+      <span className="marker-text">
+        <span>SYNTHETIC DATA</span> <i>·</i> <span>NOT CONNECTED</span>
+      </span>
+    </span>
+  )
+}
 function Header() {
-  const { filters: f, setFilters, cfg, reset, open } = useHub()
-  const { toggleSidebar } = useSidebar()
+  const { filters: f, setFilters, cfg, restore, related, setRelated, tour, snapshot } = useHub()
+  const { toggleSidebar, isMobile, state } = useSidebar()
+  const docked = !isMobile && state !== 'collapsed'
   const [show, setShow] = useState(false)
   const changed = JSON.stringify(f) !== JSON.stringify(defaults)
+  // The role is a point of view, not a filter: Reset filters leaves it alone.
+  const scoped = f.market !== 'All' || f.product !== 'All' || f.day !== defaults.day
+  // A replay swaps the whole data set. A what-if changes inputs or the read time of the meeting demo.
+  const replay = cfg.mode !== 'meeting'
+  const touched = Object.values(cfg.tweaks).filter((k) => Object.keys(k ?? {}).length > 0).length
+  // Both role views are counted, so the toggle says up front whether switching changes the list.
+  const counts = useMemo(
+    () => ({ mine: compute(snapshot, f, false).length, related: compute(snapshot, f, true).length }),
+    [snapshot, f],
+  )
   const daysOptions = useMemo(
-    () => [...days].reverse().map((day) => ({ value: day, label: formatDay(day, false, true) })),
+    () => [...days].reverse().map((day) => ({ value: day, label: dayName(day, true) })),
     [],
   )
+  const chips: [string, string, Partial<Filters>][] = [
+    ...(f.role !== 'All'
+      ? [['role', 'Working as: ' + ownerName[f.role], { role: 'All' }] as [string, string, Partial<Filters>]]
+      : []),
+    ...(f.market !== 'All'
+      ? [['market', 'Market: ' + f.market, { market: 'All' }] as [string, string, Partial<Filters>]]
+      : []),
+    ...(f.product !== 'All'
+      ? [['product', 'Product: ' + f.product, { product: 'All' }] as [string, string, Partial<Filters>]]
+      : []),
+    ...(f.day !== defaults.day
+      ? [
+          ['day', 'Report day: ' + formatDay(f.day), { day: defaults.day }] as [
+            string,
+            string,
+            Partial<Filters>,
+          ],
+        ]
+      : []),
+  ]
   return (
     <>
-      <header className={'topbar' + (show ? ' mobile-filters' : '')}>
+      <header className={'topbar v2' + (show ? ' mobile-filters' : '')}>
         <div className="phone-row">
           <IconBtn icon={Menu} label="Open navigation" onClick={toggleSidebar} />
           <b>UA Signal Hub</b>
@@ -220,67 +328,164 @@ function Header() {
             onPick={(product) => setFilters({ product })}
           />
           <Pick
-            label="Role"
-            icon={Users}
-            value={f.role}
-            options={[{ value: 'All', label: 'All roles' }, ...roles]}
-            onPick={(role) => setFilters({ role })}
-          />
-          <Pick
-            label="Replay date"
+            label="Report date"
+            prefix="Report"
             icon={CalendarDays}
             value={f.day}
             options={daysOptions}
+            display={(d) => dayName(d)}
             onPick={(day) => setFilters({ day })}
           />
-          {changed && (
-            <button
-              data-testid="reset-filters"
-              className="textlink reset-link"
-              onClick={() => setFilters(defaults)}
-            >
-              <RotateCcw size={14} />
-              Reset
-            </button>
-          )}
+          <span
+            className={'report-line' + (cfg.clock !== 8 ? ' moved' : '')}
+            data-testid="report-line"
+            title={
+              cfg.clock !== 8
+                ? 'What-if: the same report read at ' +
+                  String(cfg.clock).padStart(2, '0') +
+                  ':00 instead of 08:00. ' +
+                  (replay ? 'Restore the meeting demo' : 'Undo the what-if') +
+                  ' to go back.'
+                : 'The report day is read the next morning, market local time'
+            }
+          >
+            <Clock3 size={14} />
+            <span className="sr-only">Report: {dayName(f.day)} · </span>
+            <span className="read-time">
+              <span>{readLine(f.day, cfg.clock).replace(/ local$/, '')}</span>
+              <span className="read-local"> local</span>
+            </span>
+          </span>
+          <Pick
+            label="Working as"
+            icon={UserRound}
+            showLabel
+            value={f.role}
+            options={roleOptions}
+            onPick={(role) => setFilters({ role })}
+            id="select-role"
+          />
         </div>
         <div className="system-info">
-          <span
-            className="demo-marker"
-            title="All records and decisions are simulated. No live systems are connected."
-          >
-            <span className="live-dot" />
-            SYNTHETIC DATA <i>·</i> NOT CONNECTED
-          </span>
           <UndoControls />
-          <IconBtn
-            icon={CircleHelp}
-            label="How to use this demo"
-            onClick={() => open({ type: 'guide' })}
-            className="desktop-help"
-          />
         </div>
         {changed && !show && (
           <button data-testid="phone-filter-summary" className="phone-summary" onClick={() => setShow(true)}>
-            {f.market} · {f.product} · {f.role} · {formatDay(f.day)}
+            {f.market} · {f.product} · {f.role === 'All' ? 'Whole team' : f.role} · {formatDay(f.day)}
           </button>
         )}
       </header>
-      {(cfg.mode !== 'meeting' || Object.keys(cfg.tweaks).length > 0 || cfg.clock !== 8) && (
-        <div className="applied-strip">
+      {((!tour && (chips.length > 0 || f.role !== 'All')) || !docked) && (
+        <div className="context-bar" data-testid="context-bar">
+          {!tour && chips.length > 0 && (
+            <span className="scope-chips" aria-label="Active filters">
+              {chips.map(([id, label, patch]) => (
+                <button
+                  key={id}
+                  className="scope-chip"
+                  data-testid={'chip-filter-' + id}
+                  onClick={() => setFilters(patch)}
+                  aria-label={id === 'role' ? 'Back to the whole team view' : 'Remove filter ' + label}
+                  title={id === 'role' ? 'Back to the whole team view' : 'Remove this filter'}
+                >
+                  {label}
+                  <X size={12} />
+                </button>
+              ))}
+              {scoped && (
+                <button
+                  data-testid="reset-filters"
+                  className="textlink reset-link"
+                  title="Clears market, product and report day. Your role stays, and a what-if has its own undo."
+                  onClick={() => setFilters({ ...defaults, role: f.role })}
+                >
+                  <RotateCcw size={13} />
+                  Reset filters
+                </button>
+              )}
+            </span>
+          )}
+          {!tour && f.role !== 'All' && (
+            <span className="role-view">
+              <Segments
+                name="Role view"
+                values={['mine', 'related'] as const}
+                value={related ? 'related' : 'mine'}
+                onPick={(v) => setRelated(v === 'related')}
+                labels={{
+                  mine: 'My responsibilities (' + counts.mine + ')',
+                  // Equal counts mean the same list, and the label says so before the click.
+                  related:
+                    'All related signals (' +
+                    (counts.related === counts.mine ? 'same ' : '') +
+                    counts.related +
+                    ')',
+                }}
+              />
+            </span>
+          )}
+          {!docked && <Marker />}
+        </div>
+      )}
+      {!tour && (cfg.mode !== 'meeting' || touched > 0 || cfg.clock !== 8) && (
+        <div className={'applied-strip' + (replay ? '' : ' whatif')} data-testid="applied-strip">
           <span>
             <FlaskConical size={15} />
-            {modeTitle(cfg.mode)}
-            {Object.keys(cfg.tweaks).length > 0 ? ' · Modified inputs' : ''} ·{' '}
-            {String(cfg.clock).padStart(2, '0')}:00
+            {replay ? (
+              <>
+                {cfg.mode === 'baseline'
+                  ? modeTitle(cfg.mode)
+                  : 'Isolated replay: ' +
+                    scopeFor(cfg.mode as Case).title +
+                    ' (' +
+                    scopeFor(cfg.mode as Case).market +
+                    ' ' +
+                    scopeFor(cfg.mode as Case).product +
+                    ')'}
+                {touched > 0 ? ' · what-if inputs applied' : ''}
+                {cfg.clock !== 8 ? ' · read at ' + String(cfg.clock).padStart(2, '0') + ':00' : ''}
+              </>
+            ) : (
+              <>
+                <b>What-if applied:</b>{' '}
+                {[
+                  touched > 0 ? 'changed inputs for ' + touched + (touched === 1 ? ' case' : ' cases') : '',
+                  cfg.clock !== 8
+                    ? 'read at ' + String(cfg.clock).padStart(2, '0') + ':00 instead of 08:00'
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+                . Results that depend on it are hypothetical until you undo it.
+              </>
+            )}
           </span>
-          <LinkButton end={false} id="reset-replay" onClick={reset}>
-            Restore meeting demo
+          <LinkButton end={false} id="reset-replay" onClick={restore}>
+            {replay ? 'Restore meeting demo' : 'Undo what-if'}
           </LinkButton>
         </div>
       )}
     </>
   )
+}
+const screens: Record<View, () => JSX.Element> = {
+  today: Today,
+  signals: Explore,
+  matrix: Explore,
+  actions: Actions,
+  market: Market,
+  channels: Market,
+  lab: Lab,
+  data: DataQA,
+}
+function compute(snapshot: Snapshot, filters: Filters, related: boolean) {
+  const role = filters.role
+  // "All related signals" keeps every signal in the role's product area, not only its own checks.
+  if (role !== 'All' && related)
+    return calculateSignals(snapshot, snapshot.asOf, { ...filters, role: 'All' }).filter((s) =>
+      scopeRoles(s.scope).includes(role),
+    )
+  return calculateSignals(snapshot, snapshot.asOf, filters)
 }
 export default function App({ store }: { store: Store }) {
   const [path, navigate] = useLocation()
@@ -296,23 +501,32 @@ export default function App({ store }: { store: Store }) {
   const [detail, open] = useState<Detail | null>(null)
   const [message, setMessage] = useState('')
   const [nonce, rerun] = useState(0)
+  const [related, setRelated] = useState(false)
+  const [tour, setTour] = useState<TourState | null>(null)
+  const [origin, setOrigin] = useState<Origin | null>(null)
+  const [labTab, setLabTab] = useState<'Guided' | 'All scenarios'>('Guided')
+  const [refreshed, setRefreshed] = useState('')
+  const runs = useRef(0)
   const fresh = useRef(!store.pendingSettings)
   const timer = useRef<number>()
   const cfg = state.settings,
     filters = cfg.filters
   const snapshot = useMemo(() => getSnapshot(cfg), [cfg, nonce])
   const histories = useMemo(() => scopedHistories(snapshot, filters), [snapshot, filters])
-  const signals = useMemo(() => calculateSignals(snapshot, snapshot.asOf, filters), [snapshot, filters])
+  const signals = useMemo(() => compute(snapshot, filters, related), [snapshot, filters, related])
   const actions = useMemo(
     () => activeActions(state.actions, snapshot, filters),
     [state.actions, snapshot, filters],
   )
+  const stories = useMemo(() => new Map<string, Story>(), [snapshot])
+  const enough = histories.some((h) => !!h.days[shift(filters.day, -21)])
   useLayoutEffect(() => {
     if (fresh.current) {
       fresh.current = false
       return
     }
-    if (locked) return
+    // The 90-second demo borrows the controls. Nothing it changes is written to storage.
+    if (locked || tour) return
     let active = true
     setSaving(true)
     store
@@ -330,13 +544,16 @@ export default function App({ store }: { store: Store }) {
   }, [state.settings])
   useEffect(() => {
     open(null)
-    document.title = (view === 'today' ? 'Daily brief' : screens[view].label) + ' | UA Signal Hub'
+    document.title = titles[view] + ' | UA Signal Hub'
     window.scrollTo(0, 0)
+    if (tour && view !== 'today') endTour(false)
   }, [view])
+  // The refresh line describes one scope and one set of inputs, so it goes when either changes.
+  useEffect(() => setRefreshed(''), [state.settings, related])
   function announce(text: string) {
     setMessage(text)
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setMessage(''), 6000)
+    timer.current = window.setTimeout(() => setMessage(''), 5000)
   }
   function go(next: View) {
     open(null)
@@ -362,30 +579,157 @@ export default function App({ store }: { store: Store }) {
     change(initial)
     setSegment('All')
     setTable('source_health')
-    announce('Meeting data restored. Saved decisions are unchanged.')
+    setRelated(false)
+    setOrigin(null)
+    announce('Filters and inputs are back to the meeting demo. Saved reviews are unchanged.')
+  }
+  // Fixture controls only: inputs, read time and replay. Filters stay as the user set them.
+  function restore() {
+    change({
+      mode: 'meeting',
+      clock: 8,
+      tweaks: {},
+      focus: 'A',
+      ...(origin ? { filters: origin.settings.filters } : {}),
+    })
+    announce('Meeting demo restored. Your filters and saved reviews are unchanged.')
   }
   function run() {
     const snap = getSnapshot(cfg)
-    const result = calculateSignals(snap, snap.asOf, filters, { cooldown: true })
+    const result = compute(snap, filters, related)
+    const count = (q: Signal['queue']) => result.filter((s) => s.queue === q).length
+    const key = (list: Signal[]) => list.map((s) => s.id + s.signature).join('|')
+    const same = key(result) === key(signals)
+    runs.current += 1
     rerun((x) => x + 1)
-    announce(
-      'Recalculated ' +
-        formatDay(snap.day) +
-        ': ' +
-        result.length +
-        ' signals · ' +
-        result.filter((s) => s.queue === 'Integrity').length +
-        ' on hold. No live actions.',
+    const summary =
+      result.length +
+      (result.length === 1 ? ' signal' : ' signals') +
+      ': ' +
+      count('Review') +
+      ' to review, ' +
+      count('Integrity') +
+      (count('Integrity') === 1 ? ' data issue, ' : ' data issues, ') +
+      count('Watch') +
+      ' watch only'
+    setRefreshed(
+      'Simulated refresh ' +
+        runs.current +
+        ' · ' +
+        reportLine(snap.day, cfg.clock).replace('Report: ', 'report ') +
+        ' · ' +
+        summary +
+        ' · ' +
+        (same ? 'no change since the last run' : 'updated') +
+        '. Nothing is scheduled or live.',
     )
+    announce('Brief recalculated for ' + formatDay(snap.day) + ': ' + summary + '. No live refresh.')
+  }
+  function storyOf(s: Signal, h?: History) {
+    if (h) return buildStory(s, h)
+    const id = s.id + '|' + s.signature
+    const hit = stories.get(id)
+    if (hit) return hit
+    const hist =
+      snapshot.histories.find((x) => x.scope.id === s.scope.id && x.days[s.report_date]) ??
+      getSnapshot({
+        ...initial,
+        mode: s.scope.id,
+        focus: s.scope.id,
+        filters: { ...defaults, day: s.report_date },
+      }).histories[0]
+    const story = buildStory(s, hist)
+    stories.set(id, story)
+    return story
+  }
+  function statusOf(s: Signal) {
+    const a = actions.find((x) => x.signal_id === s.id)
+    return !a ? 'Not reviewed' : evidenceChanged(a, s) ? a.status + ' · evidence changed since' : a.status
+  }
+  function whatIf(id: Case, knobs: Knobs | null, clock?: number) {
+    const tweaks = { ...cfg.tweaks }
+    if (knobs) tweaks[id] = knobs
+    else delete tweaks[id]
+    change({ focus: id, tweaks, clock: clock ?? 8 })
+  }
+  function endTour(home = true) {
+    if (!tour) return
+    // Filters and inputs come back. A role picked during the demo is a real choice, so it stays.
+    change({ ...tour.prior, filters: { ...tour.prior.filters, role: filters.role } })
+    setTour(null)
+    open(null)
+    if (home) go('today')
+    announce('Demo closed. Your filters and inputs are back as they were. No review was created.')
+  }
+  async function copy(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      announce(what + ' copied to the clipboard. Nothing was sent.')
+    } catch {
+      try {
+        const area = document.createElement('textarea')
+        area.value = text
+        area.setAttribute('readonly', '')
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        const ok = document.execCommand('copy')
+        area.remove()
+        if (!ok) throw Error('blocked')
+        announce(what + ' copied to the clipboard. Nothing was sent.')
+      } catch {
+        download('synthetic-team-brief-' + filters.day + '.txt', text, 'text/plain;charset=utf-8')
+        announce('Clipboard is not available here, so the ' + what.toLowerCase() + ' was downloaded instead.')
+      }
+    }
   }
   const hub: Hub = {
     view,
-    go,
+    go: (next) => {
+      if (tour && next !== 'today') endTour(false)
+      go(next)
+    },
     cfg,
     filters,
     setFilters,
     change,
     reset,
+    restore,
+    related,
+    setRelated,
+    storyOf,
+    statusOf,
+    enough,
+    whatIf,
+    origin,
+    back: () => {
+      if (!origin) return go('today')
+      change(origin.settings)
+      const to = origin.view
+      setOrigin(null)
+      go(to)
+      announce('Back where you were. Inputs and filters restored. Saved reviews are unchanged.')
+    },
+    tour,
+    setTour,
+    startTour: () => {
+      open(null)
+      setTour({ step: 0, prior: cfg, count: signals.length })
+      change({ ...initial, filters: { ...defaults, role: filters.role } })
+      go('today')
+    },
+    endTour: () => endTour(),
+    refreshed,
+    brief: () =>
+      teamBrief(signals, (s) => storyOf(s), {
+        day: filters.day,
+        clock: cfg.clock,
+        filters,
+        status: statusOf,
+        enoughHistory: enough,
+      }),
+    copy,
     snapshot,
     histories,
     signals,
@@ -416,16 +760,20 @@ export default function App({ store }: { store: Store }) {
     inspect: (signal) => open({ type: 'signal', signal }),
     locked,
     storage: store.kind,
-    lab: (id) => {
-      change({ mode: id, focus: id, clock: 8, filters: defaults })
+    lab: (id, advanced = false) => {
+      if (view !== 'lab') setOrigin({ view, settings: cfg, widened: false })
+      setLabTab(guidedFor(id) && !advanced ? 'Guided' : 'All scenarios')
+      change({ focus: id, clock: 8 })
       go('lab')
     },
+    labTab,
+    setLabTab,
     explore: (q = 'All') => {
       setSegment(q)
       go('signals')
     },
   }
-  const Screen = screens[view].component
+  const Screen = view === 'today' && tour ? Tour : screens[view]
   async function recover() {
     try {
       await store.save(state, true)
@@ -449,13 +797,19 @@ export default function App({ store }: { store: Store }) {
             <Navigation />
             <div className="workspace">
               <Header />
-              <main id="workspace" tabIndex={-1}>
+              <main id="workspace" tabIndex={-1} className={'view-' + view}>
                 {locked && (
                   <Note kind="red">
                     {saveError ||
                       'Saved data is invalid. Local changes are paused to protect the original history.'}
                     {store.corrupt && !saveError && <Btn onClick={recover}>Archive and start clean</Btn>}
                   </Note>
+                )}
+                {view === 'data' && (
+                  <button className="backlink" data-testid="back-today" onClick={() => go('today')}>
+                    <ArrowLeft size={15} />
+                    Back to today’s brief
+                  </button>
                 )}
                 <Screen />
               </main>

@@ -277,6 +277,8 @@ export function Pick<T extends string>({
   disabled,
   showLabel = false,
   id,
+  prefix,
+  display,
 }: {
   label: string
   options: ReadonlyArray<Option<T>>
@@ -287,14 +289,16 @@ export function Pick<T extends string>({
   disabled?: boolean
   showLabel?: boolean
   id?: string
+  prefix?: string
+  display?: (value: T) => string
 }) {
   const opts = options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o))
   return (
     <label className={'picker' + (wide ? ' wide' : '') + (disabled ? ' dim' : '')} title={label}>
       {Icon && <Icon size={16} />}
       <span>
-        {showLabel && <span className="picker-prefix">{label}: </span>}
-        {opts.find((o) => o.value === value)?.label ?? value}
+        {(showLabel || prefix) && <span className="picker-prefix">{prefix ?? label}: </span>}
+        {display ? display(value) : (opts.find((o) => o.value === value)?.label ?? value)}
       </span>
       <ChevronDown size={15} className="chev" />
       <select

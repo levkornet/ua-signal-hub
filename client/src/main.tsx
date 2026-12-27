@@ -8,6 +8,7 @@ import './index.css'
 import './panels.css'
 import { openStore } from './state/storage'
 import './workflows.css'
+import './v2.css'
 
 const root = createRoot(document.getElementById('root')!)
 const hook =

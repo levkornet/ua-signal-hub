@@ -1,43 +1,62 @@
 import {
   Btn,
-  ConfidenceMark,
   Drawer,
   Empty,
   Hint,
   KeyValue,
   LinkButton,
   Note,
-  Person,
   Pick,
   Quality,
-  QueueMark,
   Segments,
   Tabs,
-  tone,
   Where,
 } from '@/components/Common'
-import { metricSeries, Plot } from '@/components/Plots'
-import { jsonFile, useHub, type Detail } from '@/state/hub'
+import { metricSeries, Plot, type Series } from '@/components/Plots'
+import {
+  HoldLine,
+  KindTag,
+  Parts,
+  Scope,
+  StanceLegend,
+  StanceTag,
+  stanceTone,
+  Strength,
+  Versus,
+} from '@/components/Story'
+import { detailTabs, jsonFile, useHub, type Detail } from '@/state/hub'
 import { formatDay, localDateTime, number, reasonFor, signed, sourceName } from '@shared/domain'
 import { evidenceChanged, factsForSignal, type Signal } from '@shared/engine'
-import { compare, display, keys, metrics, movement, rawValue, type Metric } from '@shared/metrics'
+import { compare, display, keys, metrics, rawValue, type Metric } from '@shared/metrics'
 import { type Case, type Fact, type History, type Status } from '@shared/schema'
+import {
+  metricLabel,
+  plainWords,
+  sourceGroups,
+  typeLabel,
+  usual,
+  type EvidenceTile,
+  type Story,
+} from '@shared/story'
+import { guidedFor } from '@shared/whatif'
 import { forFeed } from '@shared/tables'
 import {
+  ArrowDown,
   ArrowUpRight,
   CalendarClock,
   ChevronRight,
   Database,
   Download,
-  FileCheck2,
+  FilePenLine,
   FlaskConical,
   History as HistoryIcon,
-  UserPlus,
+  ListChecks,
+  PlayCircle,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Audit, ReviewForm } from './Actions'
 
-const tabs = ['Overview', 'Raw evidence', 'Scoring', 'History'] as const
+type TabName = (typeof detailTabs)[number]
 function QualityLine({ r }: { r: Fact }) {
   return (
     <div className="quality-line">
@@ -49,15 +68,15 @@ function QualityLine({ r }: { r: Fact }) {
   )
 }
 function Related({ signal: s }: { signal: Signal }) {
-  const { open } = useHub()
+  const { open, storyOf } = useHub()
   return (
     <button
       className="related"
       data-testid={'linked-' + s.scope.id}
       onClick={() => open({ type: 'signal', signal: s })}
     >
-      <QueueMark signal={s} />
-      <b>{s.title}</b>
+      <KindTag signal={s} />
+      <b>{storyOf(s).headline}</b>
       <ChevronRight size={16} />
     </button>
   )
@@ -92,7 +111,7 @@ function Raw({ row: r }: { row: Fact }) {
   return (
     <div className="raw-record flow">
       <QualityLine r={r} />
-      <p>{r.definition}</p>
+      <p>{plainWords(r.definition)}</p>
       <Sample r={r} />
       {reasonFor(r) && (
         <Note kind="red">
@@ -133,8 +152,8 @@ function Facts({ s, h, selected }: { s: Signal; h: History; selected?: string })
         />
       </div>
       <p className="subtle">
-        The rule used {s.evidence_ids.length} current and {s.baseline_ids.length} reference rows. Choose an ID
-        to inspect the original counts.
+        This signal used {s.evidence_ids.length} current and {s.baseline_ids.length} reference rows. Choose
+        one to inspect the original counts, lineage and checks.
       </p>
       <div className="raw-grid">
         <div className="row-index">
@@ -167,7 +186,7 @@ function Facts({ s, h, selected }: { s: Signal; h: History; selected?: string })
     </div>
   )
 }
-function Scoring({ s }: { s: Signal }) {
+function Scoring({ s, v }: { s: Signal; v: Story }) {
   const c = s.components
   const vals: [string, number, string, string][] = [
     ['Severity', c.severity, '40%', 'Integrity or large deviation 1; moderate review 0.5; noise 0.'],
@@ -177,12 +196,26 @@ function Scoring({ s }: { s: Signal }) {
   ]
   return (
     <div className="flow roomy">
+      <p className="subtle" data-testid="scoring-intro">
+        Technical detail for analysts: the rule that fired and how the review priority was calculated. Here
+        “baseline” and “reference” both mean the {usual(s.report_date)}, the median of the last four matching
+        weekdays.
+      </p>
       <div>
-        <h3>{s.rule} · Rule logic</h3>
+        <h3>
+          {typeLabel(s.rule)} · rule {s.rule}
+        </h3>
         <p>{s.trigger}</p>
+        <p className="subtle">
+          Engine title: {s.title}. Theme key: {s.scope.theme}.
+        </p>
       </div>
       <Note kind={s.confidence === 'BLOCKED' ? 'red' : 'blue'}>
-        <b>{s.confidence} evidence.</b> {s.confidenceNote} Confidence is evidence quality, not a probability.
+        <b data-testid="scoring-strength">
+          {v.strength.label} (engine level {s.confidence}).
+        </b>{' '}
+        {plainWords(s.confidenceNote)} Evidence strength describes data quality. It is not a probability and
+        not expected lift.
       </Note>
       <div className="score-details">
         {vals.map(([name, v, w, def]) => (
@@ -206,7 +239,7 @@ function Scoring({ s }: { s: Signal }) {
         </Note>
       ) : (
         <div className="formula">
-          <b>Priority {s.priority} / 100</b>
+          <b>Review priority {s.priority} / 100</b>
           <p>
             round(100 × (0.40 × {c.severity} + 0.30 × {c.evidenceStrength} + 0.20 × {c.urgency} + 0.10 ×{' '}
             {c.readiness}))
@@ -214,80 +247,175 @@ function Scoring({ s }: { s: Signal }) {
         </div>
       )}
       <p className="subtle">
-        The score orders work, not expected revenue. Integrity issues stay in a separate queue. Equal scores
-        use freshness and a stable rule ID. Version {s.source_version}.
+        The score orders work. It is not a probability or expected revenue. Data issues stay in a separate
+        queue. Equal scores use freshness and a stable rule ID. Version {s.source_version}.
       </p>
     </div>
   )
 }
-function Overview({
-  s,
-  h,
-  onRow,
-  score,
-}: {
-  s: Signal
-  h: History
-  onRow: (id: string) => void
-  score: () => void
-}) {
-  const [period, setPeriod] = useState<'Weekdays' | 'Previous day'>('Weekdays')
+const groupOf = (t: EvidenceTile) => sourceGroups.find((g) => g.feeds.includes(t.feed))?.name ?? t.source
+// The cross-channel story: what each source sees, what that supports, and who checks what.
+function EvidenceMap({ s, v, onRow }: { s: Signal; v: Story; onRow: (id: string) => void }) {
+  const { filters } = useHub()
+  const groups = [...new Set(v.tiles.map(groupOf))]
+  return (
+    <div className="evidence-map" data-testid="evidence-map">
+      <section aria-label="What each source sees">
+        <h3>
+          What each source sees
+          <Versus day={s.report_date} story={v} />
+        </h3>
+        <div className="map-groups">
+          {groups.map((g) => (
+            <div className="map-group" key={g}>
+              <h4>{g}</h4>
+              {v.tiles
+                .filter((t) => groupOf(t) === g)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    className={'map-tile ' + stanceTone(t)}
+                    data-testid={'tile-' + t.id}
+                    onClick={() => onRow(t.rowId)}
+                    title="Open the source row"
+                  >
+                    <span className="map-label">{t.label}</span>
+                    <span className="map-values">
+                      {t.ref !== null && (
+                        <>
+                          <span className="chip-ref">{t.ref}</span>
+                          <span aria-hidden="true">→</span>
+                        </>
+                      )}
+                      <b>{t.now}</b>
+                      {t.delta && <em>{t.delta}</em>}
+                    </span>
+                    <span className="map-foot">
+                      <StanceTag tile={t} />
+                      <span className="map-kind">
+                        {t.kind} · {t.age}h old
+                      </span>
+                    </span>
+                    {t.note && <span className="map-note">{t.note}</span>}
+                  </button>
+                ))}
+            </div>
+          ))}
+        </div>
+        <StanceLegend />
+      </section>
+      <div className="map-arrow" aria-hidden="true">
+        <ArrowDown size={16} />
+      </div>
+      <section className="map-reading" aria-label="What the evidence supports">
+        <h3>What the evidence supports</h3>
+        <p data-testid="story-why">
+          {v.why} {v.more}
+        </p>
+        {v.illustration && (
+          <p className="illustration" data-testid="illustration">
+            <b>Reference comparison:</b> {v.illustration}
+          </p>
+        )}
+        <HoldLine story={v} />
+      </section>
+      <div className="map-arrow" aria-hidden="true">
+        <ArrowDown size={16} />
+      </div>
+      <section aria-label="Who checks what">
+        <h3>
+          Who checks what
+          <span className="subtle due">
+            <CalendarClock size={13} />
+            Review by {formatDay(v.due)}
+          </span>
+        </h3>
+        <Parts story={v} role={filters.role} full signal={s} />
+        {s.queue === 'Watch' && (
+          <p className="subtle">Watch only: keep collecting evidence. There is nothing to act on yet.</p>
+        )}
+      </section>
+    </div>
+  )
+}
+function Trends({ s, h, v, onRow }: { s: Signal; h: History; v: Story; onRow: (id: string) => void }) {
+  const [period, setPeriod] = useState<'Matching weekdays' | 'Previous day'>('Matching weekdays')
+  const [scale, setScale] = useState<'Own units' | 'Index to 100'>('Own units')
   const [cursor, setCursor] = useState<number | null>(null)
   const b = h.days[s.report_date]
-  const cards = s.fields.map((k) => compare(h, s.report_date, k, period === 'Previous day'))
-  const chosen = s.suppressed.includes('CPQE') ? (['canonical', 'aligned'] as Metric[]) : s.fields.slice(0, 2)
+  const wanted = [...new Set([...v.tiles.flatMap((t) => (t.metric ? [t.metric] : [])), ...s.fields])].filter(
+    (k) => k !== 'age' && k !== 'gap' && k !== 'cpqe',
+  )
+  const chosen = wanted.slice(0, 4)
+  const cards = [...new Set([...wanted, ...s.fields])].map((k) =>
+    compare(h, s.report_date, k, period === 'Previous day'),
+  )
   return (
     <div className="flow roomy">
-      {s.blockedBy.length > 0 && (
-        <Note kind="red">
-          <b>{s.status.replaceAll('_', ' ')}</b>
-          <ul>
-            {s.blockedBy.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-          {s.suppressed.length > 0 && <p>Suppressed: {s.suppressed.join(', ')}.</p>}
-        </Note>
-      )}
-      <div className="lead-proof">
-        <h3>{s.proof}</h3>
-        <p>{s.hypothesis}</p>
-      </div>
       <div>
         <div className="split">
-          <h3>Evidence trend</h3>
-          <Segments
-            name="Comparison"
-            values={['Weekdays', 'Previous day'] as const}
-            value={period}
-            onPick={setPeriod}
-          />
+          <h3>Trends on one timeline</h3>
+          <div className="flexwrap">
+            <Segments
+              name="Scale"
+              values={['Own units', 'Index to 100'] as const}
+              value={scale}
+              onPick={setScale}
+            />
+            <Segments
+              name="Comparison"
+              values={['Matching weekdays', 'Previous day'] as const}
+              value={period}
+              onPick={setPeriod}
+            />
+          </div>
         </div>
         <p className="subtle compare-caption">
-          {period === 'Weekdays'
-            ? '28-day view · Reference: median of the last four complete matching weekdays.'
-            : 'Descriptive comparison only. The rule still uses its matching-weekday baseline.'}
+          Last 28 report days to {formatDay(s.report_date, false, true)}. Dashed line:{' '}
+          {period === 'Matching weekdays'
+            ? 'median of the last four complete matching weekdays.'
+            : 'the previous day, for description only. The signal still uses matching weekdays.'}{' '}
+          {scale === 'Index to 100'
+            ? 'Each metric is indexed to its own reference (100) to compare direction only. Sizes of unlike metrics are not comparable and are never added.'
+            : 'Axes are labelled in each metric’s own unit and may not start at zero.'}
         </p>
         <div className="evidence-plots">
           {chosen.map((k, i) => {
             const c = cards.find((c) => c.k === k)!,
               r = b[metrics[k].feed]
-            const series = metricSeries(h, s.report_date, k, 28, i ? 'blue' : tone(s))
+            const base = metricSeries(h, s.report_date, k, 28, i ? 'blue' : 'teal')
+            const indexed = scale === 'Index to 100' && c.ref
+            const series: Series = indexed
+              ? {
+                  ...base,
+                  points: base.points.map((p) => ({
+                    ...p,
+                    value: p.value === null ? null : (100 * p.value) / c.ref!,
+                  })),
+                  format: (n) => number(n, 0) + ' (index)',
+                }
+              : base
             return (
               <section key={k}>
                 <div className="split">
-                  <b>{metrics[k].label}</b>
+                  <b>{metricLabel(k, b)}</b>
                   <Hint text={metrics[k].meaning} />
                 </div>
                 <div className="evidence-value">
                   <strong>{display(k, c.now)}</strong>
-                  <span>{c.ref === 0 && c.now !== 0 ? 'No relative base' : movement(c)}</span>
+                  <span>
+                    {c.now === null
+                      ? 'Not available'
+                      : c.points !== null
+                        ? signed(c.points, ' percentage points', 2)
+                        : signed(c.relative)}
+                  </span>
                 </div>
                 <Plot
                   height={132}
                   small
-                  reference={c.ref}
-                  name={metrics[k].label}
+                  reference={indexed ? 100 : c.ref}
+                  name={metricLabel(k, b)}
                   series={[series]}
                   hover={setCursor}
                   cursor={cursor}
@@ -295,85 +423,19 @@ function Overview({
                 />
                 <div className="chart-caption">
                   <i />
-                  Reference {display(k, c.ref)} · {c.ids.length} {c.ids.length === 1 ? 'day' : 'days'}
+                  Reference {display(k, c.ref)} · {c.ids.length} comparable{' '}
+                  {c.ids.length === 1 ? 'day' : 'days'}
                 </div>
                 <button className="evidence-link" data-testid={'see-row-' + k} onClick={() => onRow(r.id)}>
-                  {sourceName[r.feed]} · {r.hours}h <ArrowUpRight size={13} />
+                  {sourceName[r.feed]} · {r.hours}h old <ArrowUpRight size={13} />
                 </button>
               </section>
             )
           })}
         </div>
       </div>
-      <div className="next-box">
-        <div className="next-head">
-          <FileCheck2 size={17} />
-          <b>Next investigation</b>
-        </div>
-        <p>{s.next}</p>
-        <div className="people">
-          <Person role={s.lead} />
-          <span className="subtle">Lead</span>
-          {s.support.length > 0 && (
-            <>
-              <span className="dot-separator" />
-              <span className="subtle">Supporting</span>
-              {s.support.map((p) => (
-                <Person key={p} role={p} />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
-      {s.needs.includes('calendar') && (
-        <div className="event-line">
-          <CalendarClock size={18} />
-          <div>
-            <strong>
-              {b.calendar.label} · {b.calendar.state}
-            </strong>
-            <p>
-              {b.calendar.local_start ?? 'Local start unknown'} · {b.calendar.timezone}
-            </p>
-          </div>
-          <LinkButton onClick={() => onRow(b.calendar.id)}>Calendar</LinkButton>
-        </div>
-      )}
-      {s.rule === 'R02' && (
-        <Note kind="amber">
-          iOS {b.app.release_version} · Page quality: {b.app.page_quality}. A release change does not prove
-          causation. {s.suppressed.length > 0 ? 'Held: ' + s.suppressed.join(', ') : ''}
-        </Note>
-      )}
-      {s.rule === 'R03' && (
-        <div className="swatches">
-          <div>
-            <span />
-            <span />
-            <span />
-          </div>
-          <p>
-            <b>
-              {b.social.creative_group} · {b.social.creative_format}
-            </b>
-            <br />
-            Synthetic swatches only. Check the placement mix before interpreting fatigue.
-          </p>
-        </div>
-      )}
-      {s.rule === 'R04' && (
-        <Note kind="amber">
-          {b.estimate.method} · iOS · Estimated range {number(b.estimate.low)}–{number(b.estimate.high)}, rank{' '}
-          {b.estimate.rank}. Own traffic is a separate population.
-        </Note>
-      )}
       <div className="flow compact-gap">
-        <div className="split">
-          <h3>Signals and denominators</h3>
-          <button className="textlink" onClick={score}>
-            Why this confidence?
-          </button>
-        </div>
+        <h3>Detailed comparisons</h3>
         {cards.map((c) => {
           const def = metrics[c.k],
             row = b[def.feed]
@@ -382,12 +444,12 @@ function Overview({
               <summary>
                 <span>
                   <ChevronRight size={14} />
-                  {def.label}
+                  {metricLabel(c.k, b)}
                 </span>
                 <strong>
                   {display(c.k, c.ref)} → {display(c.k, c.now)}
                 </strong>
-                <span>{movement(c)}</span>
+                <span>{c.points !== null ? signed(c.points, ' points', 2) : signed(c.relative)}</span>
               </summary>
               <div className="metric-body flow">
                 <p>{def.meaning}</p>
@@ -415,68 +477,108 @@ function Overview({
       </div>
       <div>
         <h3>Other explanations</h3>
-        <p>{s.alternative}</p>
+        <p>{plainWords(s.alternative)}</p>
       </div>
       <div>
         <h3>What would change our mind?</h3>
-        <p>{s.change}</p>
+        <p>{plainWords(s.change)}</p>
       </div>
       <div className="subtle">
-        Report {formatDay(s.report_date, false, true)} · observed {localDateTime(s.as_of, s.scope.market)} ·
-        review by {formatDay(s.expires)}. Human review only.
+        Report day {formatDay(s.report_date, false, true)} · data read{' '}
+        {localDateTime(s.as_of, s.scope.market)} · review by {formatDay(v.due)} · signal expires{' '}
+        {formatDay(s.expires)}. Human review only.
       </div>
     </div>
   )
 }
 function SignalPanel({ detail }: { detail: Extract<Detail, { type: 'signal' }> }) {
   const s = detail.signal
-  const { open, snapshot, actions, lab, go } = useHub()
-  const h = snapshot.histories.find((v) => v.scope.id === s.scope.id)!
-  const a = actions.find((v) => v.signal_id === s.id)
-  const [tab, select] = useState<(typeof tabs)[number]>(detail.tab ?? 'Overview')
+  const { open, snapshot, actions, lab, go, storyOf, signals, tour, statusOf } = useHub()
+  const h = detail.history ?? snapshot.histories.find((v) => v.scope.id === s.scope.id)
+  const live = signals.some((x) => x.id === s.id)
+  const a = live ? actions.find((v) => v.signal_id === s.id) : undefined
+  const [tab, select] = useState<TabName>(detail.tab ?? 'Summary')
   const [active, setRow] = useState<string>()
-  const change = (v: (typeof tabs)[number]) => {
+  const more = useRef<HTMLDivElement>(null)
+  const change = (v: TabName) => {
     select(v)
     document.querySelector('.drawer-body')?.scrollTo(0, 0)
   }
+  if (!h)
+    return (
+      <Drawer title={s.title} close={() => open(null)}>
+        <Empty
+          title="Evidence is not loaded"
+          body="This signal belongs to another replay. Open it from Today."
+        />
+      </Drawer>
+    )
+  const v = detail.history ? storyOf(s, detail.history) : storyOf(s)
   const edit = (status?: Status) => open({ type: 'review', signal: s, action: a, status })
+  const row = (id: string) => {
+    setRow(id)
+    change('Source rows')
+  }
+  const canReview = live && !tour
   return (
     <Drawer
-      title={s.title}
-      subtitle={<Where scope={s.scope} full />}
+      title={v.headline}
+      subtitle={<Scope signal={s} story={v} />}
       close={() => open(null)}
       footer={
         <>
-          <Btn icon={FlaskConical} id="open-case" onClick={() => lab(s.scope.id)}>
-            Try in Lab
-          </Btn>
           <div className="flexwrap">
-            {!a && s.queue !== 'Watch' && (
-              <Btn kind="ghost" onClick={() => edit('Deferred')}>
-                Defer
+            {tab === 'Summary' && (
+              <Btn
+                icon={ListChecks}
+                id="more-evidence"
+                onClick={() => more.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              >
+                More evidence
               </Btn>
             )}
-            <Btn icon={UserPlus} kind="default" id="assign-review" onClick={() => edit()}>
-              {a ? 'Update review' : s.queue === 'Watch' ? 'Log observation' : 'Assign review'}
-            </Btn>
+            {!tour && (
+              <Btn icon={FlaskConical} id="open-case" onClick={() => lab(s.scope.id)}>
+                {guidedFor(s.scope.id) ? 'Try a what-if' : 'Open in Scenario Lab'}
+              </Btn>
+            )}
           </div>
+          {canReview ? (
+            <div className="flexwrap">
+              {!a && s.queue !== 'Watch' && (
+                <Btn
+                  kind="ghost"
+                  id="defer-review"
+                  title="Postpone this review with a reason. Saved in this browser only."
+                  onClick={() => edit('Deferred')}
+                >
+                  Defer
+                </Btn>
+              )}
+              <Btn icon={FilePenLine} kind="default" id="assign-review" onClick={() => edit()}>
+                {a ? 'Update review' : v.cta}
+              </Btn>
+            </div>
+          ) : (
+            <span className="subtle" data-testid="review-off">
+              {tour
+                ? 'Reviews are switched off during the demo.'
+                : 'Outside the current brief. Create reviews from Today.'}
+            </span>
+          )}
         </>
       }
     >
-      <div className="summary-band">
-        <QueueMark signal={s} />
-        <ConfidenceMark value={s.confidence} />
-        <button type="button" onClick={() => change('Scoring')}>
-          {s.priority == null
-            ? s.queue === 'Watch'
-              ? 'Unranked'
-              : 'No opportunity score'
-            : 'Priority ' + s.priority + ' / 100'}{' '}
-          <ArrowUpRight size={14} />
-        </button>
-        <span>{s.rule}</span>
+      <div className="summary-band v2">
+        <KindTag signal={s} />
+        <Strength story={v} />
+        <span className="urgency">
+          <CalendarClock size={13} />
+          {v.urgency}
+        </span>
+        {a && <span className="review-state">{statusOf(s)}</span>}
       </div>
-      <Tabs name="Evidence sections" values={tabs} value={tab} onPick={change} />
+      <Tabs name="Evidence sections" values={detailTabs} value={tab} onPick={change} />
       {a && evidenceChanged(a, s) && (
         <div className="mb-note">
           <Note kind="amber">
@@ -484,26 +586,24 @@ function SignalPanel({ detail }: { detail: Extract<Detail, { type: 'signal' }> }
           </Note>
         </div>
       )}
-      {tab === 'Overview' ? (
-        <Overview
-          s={s}
-          h={h}
-          score={() => change('Scoring')}
-          onRow={(id) => {
-            setRow(id)
-            change('Raw evidence')
-          }}
-        />
-      ) : tab === 'Raw evidence' ? (
+      {tab === 'Summary' ? (
+        <div className="flow roomy">
+          <EvidenceMap s={s} v={v} onRow={row} />
+          <div className="more-evidence" ref={more} data-testid="more-evidence-section">
+            <h2>More evidence</h2>
+            <Trends s={s} h={h} v={v} onRow={row} />
+          </div>
+        </div>
+      ) : tab === 'Source rows' ? (
         <Facts s={s} h={h} selected={active} />
       ) : tab === 'Scoring' ? (
-        <Scoring s={s} />
+        <Scoring s={s} v={v} />
       ) : (
         <div className="flow">
           {a ? (
             <>
               <Audit action={a} />
-              <LinkButton onClick={() => go('actions')}>Go to Actions &amp; Experiments</LinkButton>
+              <LinkButton onClick={() => go('actions')}>Go to My work</LinkButton>
             </>
           ) : (
             <Empty
@@ -512,13 +612,17 @@ function SignalPanel({ detail }: { detail: Extract<Detail, { type: 'signal' }> }
               body="Decisions are recorded here with a role, time and reason."
             />
           )}
-          <div className="flexwrap">
-            {(['Accepted', 'Evidence requested', 'Deferred', 'Rejected', 'Resolved'] as Status[]).map((v) => (
-              <Btn key={v} onClick={() => edit(v)}>
-                {v}
-              </Btn>
-            ))}
-          </div>
+          {canReview && (
+            <div className="flexwrap">
+              {(['Accepted', 'Evidence requested', 'Deferred', 'Rejected', 'Resolved'] as Status[]).map(
+                (x) => (
+                  <Btn key={x} onClick={() => edit(x)}>
+                    {x}
+                  </Btn>
+                ),
+              )}
+            </div>
+          )}
         </div>
       )}
     </Drawer>
@@ -567,10 +671,13 @@ function FactPanel({ detail }: { detail: Extract<Detail, { type: 'fact' }> }) {
                 label="Record metric"
                 value={metric}
                 onPick={setMetric}
-                options={candidates.map((k) => ({ value: k, label: metrics[k].label }))}
+                options={candidates.map((k) => ({ value: k, label: metricLabel(k, h.days[date]) }))}
               />
               <h3>
-                {display(metric, comparison.now)} · {movement(comparison)}
+                {display(metric, comparison.now)} ·{' '}
+                {comparison.points !== null
+                  ? signed(comparison.points, ' percentage points', 2)
+                  : signed(comparison.relative)}
               </h3>
             </div>
             <Plot
@@ -621,22 +728,22 @@ function FactPanel({ detail }: { detail: Extract<Detail, { type: 'fact' }> }) {
   )
 }
 function Guide() {
-  const { open, go, lab, storage, signals, reset } = useHub()
+  const { open, go, lab, storage, signals, reset, startTour } = useHub()
   const steps: [Case, string, string][] = [
     [
       'A',
       'Start with shared demand',
-      'Compare the search proxy with independent store visitors and the confirmed calendar.',
+      'Compare the search index with independent store visitors and the confirmed calendar.',
     ],
     [
       'B',
       'Check the store bottleneck',
-      'Separate more visitors from lower conversion. Review the release without assuming cause.',
+      'Separate more visitors from lower conversion. Review the release without assuming a cause.',
     ],
     [
       'E',
       'Hold the measurement claim',
-      'Check the two matched feeds. Repair the mapping and count before interpreting cost per verified event.',
+      'Two matched reports disagree. Fix the mapping and the count before reading cost per verified acquisition.',
     ],
     [
       'F',
@@ -645,13 +752,13 @@ function Guide() {
     ],
     [
       'G',
-      'Draft a measurement test',
-      'Open Assign review, choose a role and add a controlled aggregate experiment.',
+      'Plan a measurement test',
+      'Create a review draft, then describe a test under Plan a measurement test.',
     ],
     [
       'H2',
-      'Replay the late evidence',
-      'In the lab, advance the read time. The cohort changes, not the report day.',
+      'Replay the late report',
+      'In the lab, simulate the 14:00 report arriving. It adds late results for the same report day.',
     ],
   ]
   return (
@@ -667,29 +774,39 @@ function Guide() {
               go('today')
             }}
           >
-            Reset meeting data
+            Reset filters and inputs
           </Btn>
-          <Btn kind="default" onClick={() => go('lab')}>
-            Open Scenario Lab
+          <Btn
+            kind="default"
+            icon={PlayCircle}
+            id="guide-tour"
+            onClick={() => {
+              open(null)
+              startTour()
+            }}
+          >
+            Start 90-second demo
           </Btn>
         </>
       }
     >
       <div className="flow roomy">
         <p>
-          Each channel sees a different part of the same story. Start with the priority inbox. Open the
-          underlying observations, challenge a hypothesis and assign one next check.
+          Each channel sees a different part of the same story. Start with the three decision cards on Today.
+          Each one shows what changed across channels, why it matters and who checks what. Open the evidence,
+          challenge the reading and save one local review draft.
         </p>
         <div className="guide-steps">
-          {steps.map(([id, title, body]) => (
+          {steps.map(([id, title, body], i) => (
             <button
               key={id}
+              data-testid={'guide-' + id}
               onClick={() => {
                 const s = signals.find((v) => v.scope.id === id)
                 s ? open({ type: 'signal', signal: s }) : lab(id)
               }}
             >
-              <span>{id}</span>
+              <span>{i + 1}</span>
               <div>
                 <b>{title}</b>
                 <p>{body}</p>
@@ -699,8 +816,9 @@ function Guide() {
           ))}
         </div>
         <Note kind="teal">
-          To disprove the first signal, set search interest to 110 in Scenario Lab. Restore the replay, then
-          mark the feed stale. A hold replaces the review.
+          To see a signal disappear, open Scenario Lab from the Advanced menu and lower search interest to
+          110. Then mark the search data as late: a data issue replaces the review and no recommendation is
+          made.
         </Note>
         <div>
           <h3>Four decisions for the group</h3>
@@ -714,11 +832,11 @@ function Guide() {
           <p>
             No targeting, outreach, spend or real reporting. Keep all inputs fictional.{' '}
             {storage === 'browser'
-              ? 'Reviews persist in this browser only. Clearing site data removes them.'
+              ? 'Reviews are saved in this browser only and are not shared with anyone. Clearing site data removes them.'
               : storage === 'tab'
                 ? 'Reviews survive a reload in this tab. Export before closing.'
                 : 'This embedded view is memory-only. Open the standalone demo for local persistence.'}{' '}
-            Layout edits reset on reload. Export decisions before leaving.
+            To keep a copy, use Export CSV or Download brief on My work.
           </p>
         </div>
       </div>
@@ -731,7 +849,8 @@ export function Details({ detail: d }: { detail: Detail }) {
     case 'signal':
       return <SignalPanel key={d.signal.id} detail={d} />
     case 'review':
-      return <ReviewForm detail={d} />
+    case 'plan':
+      return <ReviewForm key={d.type} detail={d} />
     case 'fact':
       return <FactPanel key={d.feed + d.history.scope.id} detail={d} />
     case 'raw':
@@ -745,7 +864,7 @@ export function Details({ detail: d }: { detail: Detail }) {
     case 'reset':
       return (
         <Drawer
-          title="Restore the seed?"
+          title="Reset filters and inputs?"
           small
           close={() => open(null)}
           footer={
@@ -758,14 +877,14 @@ export function Details({ detail: d }: { detail: Detail }) {
                   open(null)
                 }}
               >
-                Restore fixture
+                Reset filters and inputs
               </Btn>
             </>
           }
         >
           <p>
-            Reset the date, inputs and filters to the meeting demo. No review or experiment history will be
-            erased.
+            Reset the report day, filters, role and what-if inputs to the meeting demo. Saved reviews and test
+            plans are kept.
           </p>
         </Drawer>
       )

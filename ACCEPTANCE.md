@@ -8,17 +8,17 @@ This report has two parts. The first covers the V2 UX revision on branch `v2-ux-
 
 ### Reproduce the checks
 
-Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
+Run on 27 December 2026 in a fresh clone of the branch at revision `a8a96ef`. Later commits change only this report and two source comments, and the build stays byte-identical. Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
 
 | Command, in order | Observed result |
 | --- | --- |
-| `npm ci --no-fund --no-audit` | Installed from the unchanged lockfile. No dependency was added for V2. |
-| `npm run fixtures` | Snapshot `SYN-2701-2027-01-15-1ppuxbn`, 8 open signals, 14 replays. All generated JSON files matched the committed V1 fixtures byte for byte. |
+| `npm ci --no-fund --no-audit` | Installed 209 packages from the lockfile, which is the V1 file. No dependency was added for V2. |
+| `npm run fixtures` | Snapshot `SYN-2701-2027-01-15-1ppuxbn`, 8 open signals, 14 replays. All generated JSON files matched the committed V1 fixtures byte for byte (`git status` stayed clean). |
 | `npm test` | 29 passed, 0 failed, 0 skipped: the 17 V1 tests unchanged, plus 12 story and what-if tests (S01 to S12). |
 | `npm run build` | Type check and production build passed. One standalone HTML file, 950,965 bytes including notices. |
-| `npm run test:browser -- --capture` | 14 groups passed (19 checks). Ten screenshots written to `proof/v2/`. |
+| `npm run test:browser -- --capture` | 14 groups passed (19 checks). Ten screenshots written to `proof/v2/`: nine byte-identical to the committed files, one differing by 14 anti-aliased pixels in the sidebar text. |
 
-`git diff main -- shared/engine.ts shared/rules.ts shared/metrics.ts shared/fixtures.ts shared/schema.ts` is empty: the signal engine, rules, thresholds, fixtures and saved-data schema are the V1 files. The SHA-256 of the standalone `UA Signal Hub.html` built from this branch is `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99`.
+`git diff main -- shared/engine.ts shared/rules.ts shared/metrics.ts shared/fixtures.ts shared/schema.ts` is empty: the signal engine, rules, thresholds, fixtures and saved-data schema are the V1 files. The SHA-256 of the standalone `UA Signal Hub.html` built from this branch is `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99`; the fresh clone and the working copy produced the same file.
 
 ### Pre-handoff checks
 

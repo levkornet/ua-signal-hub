@@ -84,6 +84,13 @@ export function App3({ store }: { store: Store3 }) {
   }, [path])
 
   announceRef.current = announce
+  // Live region only, no floating toast: on Decisions the record's own state and follow-up block confirm it.
+  const quiet = path.startsWith('/decisions')
+  const confirmChange = (m: string) => {
+    if (!quiet) return announce(m)
+    setMessage('')
+    window.setTimeout(() => setMessage(m), 30)
+  }
 
   const ctx = () => ({
     snapshotId: model.snapshotId,
@@ -215,7 +222,7 @@ export function App3({ store }: { store: Store3 }) {
       const next = safe(() => transitionRecord(records, recordId, to, recordCtx(recordId), note))
       if (!next) return
       setRecords(next)
-      announce(to === 'reopen' ? 'Decision reopened.' : 'Decision marked ' + to + '.')
+      confirmChange(to === 'reopen' ? 'Decision reopened.' : 'Decision marked ' + to + '.')
     },
     loadFollowUp: async (reportId: string) => {
       const report = followUpReports().find((r) => r.id === reportId)
@@ -226,7 +233,11 @@ export function App3({ store }: { store: Store3 }) {
         const outcome = measure(target, report)
         setRecords(attachOutcome(records, target.id, outcome, recordCtx(target.id)))
         setFollowUps((f) => (f.includes(reportId) ? f : [...f, reportId]))
-        announce('Follow-up measured: ' + outcome.verdict + '.')
+        confirmChange(
+          outcome.status === 'measured'
+            ? 'Follow-up measured: ' + outcome.verdict + '.'
+            : outcome.statusLabel.replace(/\.?$/, '.'),
+        )
       } catch (e) {
         announce(e instanceof Error && e.message ? e.message : 'This follow-up could not be measured yet.')
       }
@@ -320,11 +331,16 @@ export function App3({ store }: { store: Store3 }) {
                 <Redirect to="/" replace />
               </Route>
             </Switch>
-            {tour !== null ? <Tour3 /> : null}
           </Shell>
         </Route>
       </Switch>
       <DecisionPanel />
+      {tour !== null && !path.startsWith('/v2') ? (
+        // Outside the Shell so it stays usable while the page behind the panel is inert.
+        <div className="v3 u-sheet-root">
+          <Tour3 />
+        </div>
+      ) : null}
       <div className="u-sr" role="status" aria-live="polite">
         {message}
       </div>

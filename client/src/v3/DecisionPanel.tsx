@@ -1,9 +1,11 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, Clock3, Copy, RotateCcw } from 'lucide-react'
 import {
   LIMITS,
   factRows,
+  initial3,
   lensOptions,
+  partnersFor,
   trendFor,
   type BusinessDecision,
   type EvidenceItem,
@@ -40,6 +42,19 @@ const fieldNames: Record<string, string> = {
   scenario_id: 'Scenario ID',
   hours: 'Source age (hours)',
   window_days: 'Attribution window (days)',
+  os: 'OS',
+  lost_is_budget: 'Lost impression share (budget)',
+  lost_is_rank: 'Lost impression share (rank)',
+  event_id: 'Event ID',
+  start_utc: 'Start time (UTC)',
+  local_start: 'Local start time',
+  timezone: 'Time zone',
+  first_time_downloads: 'First-time downloads',
+  frequency_grain: 'Frequency measured by',
+  denominator_label: 'Conversion denominator',
+  eligible: 'Eligible acquisitions',
+  completed: 'Quality completions',
+  cohort_date: 'Acquisition cohort date',
 }
 const internalFields = new Set([
   'seed',
@@ -83,7 +98,11 @@ function RowFields({ row }: { row: Record<string, unknown> }) {
                 <span role="status">{copied === null ? '' : copied ? 'Copied.' : 'Copy blocked.'}</span>
               </>
             ) : (
-              sourceValue(row[name])
+              sourceValue(row[name]) +
+              (typeof row[name] === 'number' &&
+              ['lost_is_budget', 'lost_is_rank', 'auction_overlap'].includes(name)
+                ? '%'
+                : '')
             )}
           </dd>
         </div>
@@ -264,7 +283,10 @@ function Evidence({ decision: d }: DecisionProps) {
   )
 }
 
-function Checks({ decision: d }: DecisionProps) {
+type Owner = BusinessDecision['ownerRole']
+
+function Checks({ decision: d, ownerRole }: DecisionProps & { ownerRole: Owner }) {
+  const partners = partnersFor(d, ownerRole)
   const checks = [...d.checks].sort((a, b) => Number(b.kind === 'lead') - Number(a.kind === 'lead'))
   const commonOwner =
     d.dependencies.length > 2 && d.dependencies.every((dep) => dep.owner === d.dependencies[0].owner)
@@ -276,11 +298,19 @@ function Checks({ decision: d }: DecisionProps) {
       {checks.map(({ owner, kind, text }) => (
         <p key={owner + text} className="dp-check">
           <span>
-            <strong>{owner}</strong> · {kind}
+            <strong>{owner}</strong> · {owner === ownerRole && kind !== 'lead' ? 'action owner' : kind}
           </span>
           <span>{text}</span>
         </p>
       ))}
+      {partners.length > 0 && (
+        <p className="dp-alternatives">
+          <strong>Partners:</strong>{' '}
+          {partners
+            .map((role) => lensOptions.find((option) => option.value === role)?.short ?? role)
+            .join(', ')}
+        </p>
+      )}
       <div className={commonOwner ? 'dp-dependencies dp-same-owner' : 'dp-dependencies'}>
         {commonOwner && <strong>{commonOwner} checks</strong>}
         {d.dependencies.map(({ label, state, owner }) => (
@@ -376,17 +406,37 @@ function MoreEvidence({ decision: d }: DecisionProps) {
   )
 }
 
-function Actions({ decision: d }: DecisionProps) {
-  const { model, save, copy, recordFor, storage, announce } = useV3()
+function Actions({
+  decision: d,
+  ownerRole,
+  chooseOwner,
+}: DecisionProps & { ownerRole: Owner; chooseOwner: (role: Owner) => void }) {
+  const { save, copy, recordFor, storage, announce } = useV3()
   const record = recordFor(d.id)
   const closed = record?.state === 'reviewed' || record?.state === 'dismissed'
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
   const [copied, setCopied] = useState<boolean | null>(null)
   const previewBox = useRef<HTMLDivElement>(null)
+  const handoffText = useRef<HTMLParagraphElement>(null)
+  const copyHandoff = async () => {
+    setEditing(false)
+    setPreview(true)
+    setCopied(null)
+    const ok = await copy(d.handoff, 'Handoff').catch(() => false)
+    setCopied(ok)
+    if (ok) announce('Handoff copied.')
+  }
+  useEffect(() => {
+    if (!preview || copied === null) return
+    if (previewBox.current) previewBox.current.scrollTop = 0
+    if (!copied && handoffText.current) {
+      handoffText.current.focus({ preventScroll: true })
+      window.getSelection()?.selectAllChildren(handoffText.current)
+    }
+  }, [preview, copied])
   const [busy, setBusy] = useState(false)
   const [patch, setPatch] = useState<SavePatch>({})
-  const ownerRole = patch.ownerRole ?? record?.ownerRole ?? (model.lens === 'All' ? d.ownerRole : model.lens)
   const nextStep =
     patch.nextStep ?? (record?.ownerRole === ownerRole ? record.nextStep : d.actions[ownerRole])
   const editId = useId()
@@ -453,7 +503,7 @@ function Actions({ decision: d }: DecisionProps) {
               <select
                 aria-label="Owner"
                 value={ownerRole}
-                onChange={(e) => setPatch({ ...patch, ownerRole: e.target.value as SavePatch['ownerRole'] })}
+                onChange={(e) => chooseOwner(e.target.value as Owner)}
               >
                 {lensOptions
                   .filter((l) => l.value !== 'All')
@@ -500,23 +550,22 @@ function Actions({ decision: d }: DecisionProps) {
       <div id={handoffId} hidden={!preview}>
         {preview && (
           <div className="dp-preview" ref={previewBox} role="region" aria-label="Handoff preview">
-            <h4 tabIndex={-1} ref={(heading) => heading?.focus({ preventScroll: true })}>
-              Handoff preview
-            </h4>
+            <h4>Handoff preview</h4>
             {copied !== null && (
               <p role="status" className={copied ? 'dp-met' : 'dp-blocked-copy'}>
-                {copied ? 'Handoff copied.' : 'Copy is blocked in this browser. Select the text below.'}
+                {copied
+                  ? 'Handoff copied.'
+                  : 'Copy blocked by the browser. Select the text below and copy it.'}
               </p>
             )}
-            <p data-testid="handoff-preview">{d.handoff}</p>
-            <Button
-              type="button"
-              onClick={async () => {
-                setCopied(await copy(d.handoff, 'Handoff'))
-                if (previewBox.current) previewBox.current.scrollTop = 0
-              }}
-            >
+            <p data-testid="handoff-preview" ref={handoffText} tabIndex={-1}>
+              {d.handoff}
+            </p>
+            <Button type="button" onClick={copyHandoff}>
               <Copy size={14} aria-hidden /> Copy text
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setPreview(false)}>
+              Close preview
             </Button>
           </div>
         )}
@@ -541,11 +590,7 @@ function Actions({ decision: d }: DecisionProps) {
           data-testid="copy-handoff"
           aria-controls={handoffId}
           aria-expanded={preview}
-          onClick={() => {
-            setCopied(null)
-            setPreview(!preview)
-            setEditing(false)
-          }}
+          onClick={copyHandoff}
         >
           <Copy size={15} aria-hidden /> Copy handoff
         </Button>
@@ -578,9 +623,14 @@ function Comparison({ before, after }: { before: BusinessDecision; after?: Busin
 }
 
 function Panel({ id }: { id: string }) {
-  const { model, openDecision, whatIf, resetWhatIfs } = useV3()
+  const { model, settings, recordFor, openDecision, whatIf, resetWhatIfs } = useV3()
+  const inputsChanged = Object.values(settings.tweaks).some((t) => t && Object.keys(t).length > 0)
+  const hour = (n: number) => String(n).padStart(2, '0') + ':00'
   const d = model.decisions.find((decision) => decision.id === id)
   const [applied, setApplied] = useState<BusinessDecision | null>(null)
+  const [chosenOwner, chooseOwner] = useState<Owner>()
+  const ownerRole =
+    chosenOwner ?? recordFor(id)?.ownerRole ?? (model.lens === 'All' ? d?.ownerRole : model.lens)
   const start = useRef<HTMLDivElement>(null)
   if (!d && !applied) return null
   const backToStart = () => {
@@ -607,13 +657,24 @@ function Panel({ id }: { id: string }) {
           <h2>{title}</h2>
         </>
       }
-      footer={d && <Actions decision={d} key={d.evidenceVersion} />}
+      footer={
+        d &&
+        ownerRole && (
+          <Actions decision={d} key={d.evidenceVersion} ownerRole={ownerRole} chooseOwner={chooseOwner} />
+        )
+      }
     >
       <div className="dp-scroll" ref={start} tabIndex={-1}>
         {model.modified && (
           <div className="dp-banner" role="status" data-testid="whatif-banner">
             <div>
-              What-if applied: inputs changed, same rules recomputed
+              {inputsChanged
+                ? 'What-if applied: inputs changed, same rules recomputed.'
+                : 'Read at ' +
+                  hour(settings.clock) +
+                  ' instead of ' +
+                  hour(initial3.clock) +
+                  '. Same inputs, same rules.'}
               <p>This changes the brief until you reset it.</p>
               {applied && <Comparison before={applied} after={d} />}
             </div>
@@ -622,6 +683,7 @@ function Panel({ id }: { id: string }) {
               data-testid="whatif-reset"
               onClick={() => {
                 resetWhatIfs()
+                chooseOwner(undefined)
                 setApplied(null)
                 backToStart()
               }}
@@ -642,7 +704,7 @@ function Panel({ id }: { id: string }) {
           <div key={d.evidenceVersion}>
             <NextStep decision={d} />
             <Evidence decision={d} />
-            <Checks decision={d} />
+            {ownerRole && <Checks decision={d} ownerRole={ownerRole} />}
             {!!d.whatIfs.length && (
               <section>
                 <h3>Try a what-if</h3>
@@ -655,6 +717,7 @@ function Panel({ id }: { id: string }) {
                       data-testid={'whatif-' + p.id}
                       onClick={() => {
                         setApplied(applied ?? d)
+                        chooseOwner(undefined)
                         whatIf(p.case, p.knobs, p.clock)
                         backToStart()
                       }}

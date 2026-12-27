@@ -32,7 +32,9 @@ function active(path: string, to: string) {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { path, go } = useV3()
+  const { path, go, openId } = useV3()
+  // While the decision panel is open the page behind it is inert: not focusable, clickable or announced.
+  const behind = openId !== null ? ({ inert: '', 'aria-hidden': true } as Record<string, unknown>) : {}
   const link = (to: string, e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
@@ -40,7 +42,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }
   const dataActive = active(path, '/data')
   return (
-    <div className="v3 v3-app">
+    <div className="v3 v3-app" {...behind}>
       <a
         className="v3-skip"
         href="#v3-main"
@@ -145,7 +147,11 @@ export function PageHeader({
               onClick={() => setOpen((o) => !o)}
             >
               <SlidersHorizontal size={16} aria-hidden />
-              <span>{lensShort}</span>
+              <span className="v3-filter-toggle-text">
+                {[lensShort, f.market !== 'All' ? f.market : '', f.product !== 'All' ? f.product : '']
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
               <ChevronDown size={16} aria-hidden />
             </button>
             <div id="v3-filters" className={'v3-filters' + (open ? ' is-open' : '')}>

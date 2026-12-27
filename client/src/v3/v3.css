@@ -1339,3 +1339,89 @@ body:has(.v3) {
   white-space: normal;
   min-width: 0;
 }
+
+/* Phone: compact cohort line above the tiles; two short reference lines under the cost value. */
+@media (max-width: 720px) {
+  .br-eyebrow,
+  .br-eyebrow.br-eyebrow-scoped {
+    display: block;
+    margin-bottom: 8px;
+    font-size: var(--v3-t12);
+    line-height: 1.35;
+  }
+  .br-eyebrow-scoped .br-eyebrow-lead {
+    font-size: var(--v3-t12);
+  }
+  .br-line {
+    display: block;
+  }
+}
+.v3-filter-toggle-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v3-filter-toggle {
+  max-width: 100%;
+}
+/* What-if / later-read banner: neutral, same treatment as the panel's what-if box. */
+.br-modified {
+  border-color: var(--v3-line);
+  background: var(--v3-gray);
+}
+.br-modified > svg {
+  color: var(--v3-muted);
+}
+/* Below 1280 every tile in the row uses one layout: reference text, then the graphic under it. */
+@media (max-width: 1279px) {
+  .br-tiles .u-kpi-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+}
+/* Phone, multi-scope view: one row per scope, label left and value right, so values line up. */
+@media (max-width: 720px) {
+  .br-tiles.br-tiles-scoped {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .br-tiles-scoped .u-kpi {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+    align-items: center;
+    padding: 8px 12px;
+  }
+  .br-tiles-scoped .u-kpi .u-kpi-label {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .br-tiles-scoped .u-kpi .u-kpi-foot {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .br-tiles-scoped .u-kpi .u-kpi-row {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .br-top-scope {
+    margin-left: 0;
+    text-align: left;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 720px) {
+  .br-tiles-scoped .u-kpi .u-kpi-label {
+    white-space: normal;
+    overflow: visible;
+  }
+}

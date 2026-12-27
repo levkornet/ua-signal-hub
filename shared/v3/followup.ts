@@ -22,6 +22,9 @@
 // 9. Confidence: blocked and inconclusive are low. Improved or worsened: high with a control and at least 100
 //    acquisitions on each side, medium with at least 100 acquisitions or a control, low otherwise.
 // 10. Limitations always say the data is synthetic; a before/after reading does not show the recorded step caused it.
+// Status: 'measured' when a cost was read, 'not_readable' when it was not (immature, no denominator or no
+// reference), 'blocked' while evidence is on hold. The criterion is met, not met or not assessable; for a
+// blocked follow-up the criterion is the dependency (mapping passes and counts agree), not the cost change.
 // A manual note or a reviewed state alone is never a measured improvement: only this function sets a verdict.
 import { iso, readTime, scopeFor } from '../domain'
 import type { Case, N } from '../schema'
@@ -34,6 +37,21 @@ export const THRESHOLDS = {
   minQualityCohort: 50,
 } as const
 export const MATERIALITY_TEXT = 'Cost change of at least 10% with at least 50 mature verified acquisitions'
+/** The primary criterion while evidence is on hold: the dependency itself, not a cost change. */
+export const DEPENDENCY_TEXT = 'Outcome mapping passes and verified equals matched counts'
+export const STATUS_LABEL: Record<MeasuredOutcome['status'], string> = {
+  measured: 'Outcome measured',
+  not_readable: 'Follow-up read: outcome not readable yet',
+  blocked: 'Follow-up blocked: evidence still on hold',
+}
+type Criterion = MeasuredOutcome['materiality']
+const crit = (state: Criterion['state'], reason: string, threshold = MATERIALITY_TEXT): Criterion => ({
+  threshold,
+  met: state === 'met',
+  state,
+  reason,
+})
+const statusOf = (status: MeasuredOutcome['status']) => ({ status, statusLabel: STATUS_LABEL[status] })
 
 export const REPORT_DAY = '2027-01-15'
 export const FOLLOW_DAY = '2027-01-22'
@@ -229,16 +247,18 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
     basis: report.basis,
     comparison: report.comparison,
     before,
-    materiality: { threshold: MATERIALITY_TEXT, met: false },
   }
   const unread = (
     verdict: Verdict,
     reason: string,
     formula: string,
     extra: string[],
+    materiality: Criterion,
     control: OutcomeNumbers | null = null,
   ): MeasuredOutcome => ({
     ...head,
+    ...statusOf(verdict === 'blocked' ? 'blocked' : 'not_readable'),
+    materiality,
     verdict,
     reason,
     after: {
@@ -270,6 +290,7 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
       reason,
       'Cost needs mapping PASS and verified = matched; neither condition can be skipped.',
       ['Fix reconciliation before reading any change in cost or volume.'],
+      crit('not_met', parts.join('; '), DEPENDENCY_TEXT),
     )
   }
   // 3. Maturity and denominators.
@@ -279,6 +300,7 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
       'The follow-up cohort is not mature yet, so cost is not read.',
       'Cost is read only on a mature cohort.',
       ['Immature outcomes are unknown, not poor performance.'],
+      crit('not_assessable', 'cost not readable: cohort not mature'),
     )
   const cost = round(ratio(report.spend, report.verified))
   if (cost === null)
@@ -287,6 +309,7 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
       'No mature verified acquisitions, so cost cannot be read.',
       'Cost = spend ÷ mature verified acquisitions; the denominator is zero or missing.',
       [],
+      crit('not_assessable', 'cost not readable: no mature verified acquisitions'),
     )
   const volume = report.verified as number
   const quality = qualityRate(report.qualityEligible, report.qualityCompleted, report.qualityMature)
@@ -299,7 +322,13 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
     const c = report.control
     if (!c)
       return {
-        ...unread('inconclusive', 'No comparable control was supplied.', 'A test needs a control.', []),
+        ...unread(
+          'inconclusive',
+          'No comparable control was supplied.',
+          'A test needs a control.',
+          [],
+          crit('not_assessable', 'no comparable control'),
+        ),
         after,
       }
     control = {
@@ -331,6 +360,8 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
   if (volume < THRESHOLDS.minVolume)
     return {
       ...head,
+      ...statusOf('measured'),
+      materiality: crit('not_met', 'only ' + int(volume) + ' of 50 mature verified acquisitions'),
       verdict: 'inconclusive',
       reason: 'Too few mature acquisitions to read a change: ' + int(volume) + ' of 50 needed.',
       after,
@@ -344,6 +375,11 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
   if (!finite(refCost) || refCost <= 0)
     return {
       ...head,
+      ...statusOf('not_readable'),
+      materiality: crit(
+        'not_assessable',
+        controlled ? 'control cost not readable' : 'no readable cost at save to compare against',
+      ),
       verdict: 'inconclusive',
       reason: 'No readable cost ' + (controlled ? 'in the control' : 'at save') + ' to compare against.',
       after,
@@ -422,7 +458,15 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
     after,
     control,
     volume,
-    materiality: { threshold: MATERIALITY_TEXT, met: material },
+    ...statusOf('measured'),
+    materiality: material
+      ? crit('met', '')
+      : crit(
+          'not_met',
+          !volumeOk
+            ? 'too few mature verified acquisitions' + (controlled ? ' in the test or control' : '')
+            : 'cost change of ' + pct(change) + ' is under 10%',
+        ),
     qualityState,
     confidence,
     limitations: [...limitations, ...extra],

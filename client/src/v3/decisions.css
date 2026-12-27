@@ -312,6 +312,25 @@
   border-left: 3px solid var(--v3-muted);
 }
 
+.v3 .dc-outcome-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.v3 .dc-outcome-status {
+  font-size: var(--v3-t12);
+  font-weight: 650;
+  color: var(--v3-ink);
+}
+
+.v3 .dc-outcome-compare {
+  font-size: var(--v3-t12);
+  color: var(--v3-muted);
+}
+
 .v3 .dc-outcome-head {
   display: flex;
   flex-wrap: wrap;
@@ -425,6 +444,11 @@
   font-size: var(--v3-t13);
   color: var(--v3-ink);
   line-height: 1.45;
+}
+
+.v3 .dc-criterion-state {
+  font-weight: 600;
+  color: var(--v3-muted);
 }
 
 .v3 .dc-formula {

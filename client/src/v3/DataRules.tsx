@@ -293,7 +293,10 @@ function describeKnobs(k: Knobs) {
 }
 function Scenarios() {
   const { settings, setScenario, setClock, resetWhatIfs, resetAll, setTour, go, model, announce } = useV3()
-  const tweaks = Object.entries(settings.tweaks) as [Case, Knobs][]
+  // A per-scope entry with no input values (for example a clock-only change from the panel) is not a what-if.
+  const tweaks = (Object.entries(settings.tweaks) as [Case, Knobs | null | undefined][]).filter(
+    (e): e is [Case, Knobs] => !!e[1] && Object.values(e[1]).some((v) => v !== undefined && v !== null),
+  )
   const labels = useScopeLabels()
   const labelOf = (id: Case) =>
     model.scopes.find((s) => s.scope.id === id)?.scope.label ?? labels[id] ?? 'Scope ' + id
@@ -301,7 +304,6 @@ function Scenarios() {
   const options = known
     ? scenarioChoices
     : [...scenarioChoices, { value: settings.mode, label: 'Earlier example ' + settings.mode }]
-  const changed = tweaks.length > 0 || settings.clock !== 8
   return (
     <>
       <Card
@@ -337,14 +339,24 @@ function Scenarios() {
               : 'Read at 08:00: the outcome report is not in yet, so cost is unknown. Unknown is not poor performance.'}
           </p>
         )}
+        {settings.clock !== 8 && (
+          <div className="dr-actions dr-readtime" data-testid="read-time">
+            <span>
+              <b>Read time</b>: reading at {String(settings.clock).padStart(2, '0')}:00 instead of 08:00.
+            </span>
+            <Button size="sm" data-testid="reset-clock" onClick={() => setClock(8)}>
+              Read at 08:00
+            </Button>
+          </div>
+        )}
         <p className="dr-muted" data-testid="clock-note">
           Changing the read time shows what was known at that hour. Later data is never used earlier.
         </p>
       </Card>
       <Card title="What-ifs applied">
-        {!changed ? (
+        {tweaks.length === 0 ? (
           <p className="dr-muted" data-testid="whatif-none">
-            None. Every number comes from the original synthetic data.
+            None. Every input is the original synthetic data.
           </p>
         ) : (
           <ul className="dr-list" data-testid="whatif-list">
@@ -353,25 +365,22 @@ function Scenarios() {
                 <b>{labelOf(id)}</b>: {describeKnobs(k)}
               </li>
             ))}
-            {settings.clock !== 8 && (
-              <li>
-                <b>Read time</b>: {String(settings.clock).padStart(2, '0')}:00 instead of 08:00
-              </li>
-            )}
           </ul>
         )}
         <div className="dr-actions">
           <Button
             data-testid="reset-whatifs"
-            disabled={!changed}
+            disabled={tweaks.length === 0}
             icon={<RotateCcw size={16} aria-hidden="true" />}
             onClick={() => {
+              // Inputs only: the read time is its own setting and stays as chosen.
+              const clock = settings.clock
               resetWhatIfs()
-              setClock(8)
-              announce('What-ifs removed. The original synthetic data is back.')
+              setClock(clock)
+              announce('What-ifs removed. The original synthetic inputs are back.')
             }}
           >
-            Reset to original
+            Remove what-ifs
           </Button>
         </div>
       </Card>

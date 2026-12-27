@@ -410,7 +410,8 @@
 
 /* ---- Review fixes: width, fades, stacked tables, file button, disabled state ---- */
 .dr {
-  max-width: 1120px;
+  /* Same cap as Brief (.br), so the header controls stay put between pages. */
+  max-width: 1200px;
 }
 .v3 .dr-formula {
   padding: 10px 14px;

@@ -10,6 +10,15 @@
   min-width: 0;
 }
 
+/* Top band: context summary + search & status controls */
+.ex-top-band {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* Context bar */
 .ex-context-bar {
   margin-top: -6px;
@@ -17,7 +26,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 16px;
+  gap: 4px 12px;
 }
 
 .ex-context-line {
@@ -902,9 +911,26 @@
 
 /* Mobile (390px target, 44px touch targets, stacked cards, no horizontal scroll) */
 @media (max-width: 767px) {
+  .ex-top-band {
+    gap: 4px;
+  }
+
+  .ex-context-bar {
+    margin-top: -14px;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .ex-context-bar .u-btn {
+    padding: 0 2px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .ex-controls {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
   }
 
   .ex-search-wrap {

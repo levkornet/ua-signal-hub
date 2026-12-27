@@ -12,7 +12,7 @@ import {
 import type { Case, N } from '@shared/schema'
 import { useV3 } from './ctx'
 import { PageHeader } from './Shell'
-import { Button, Chip, Empty, SectionTitle, Select, euro, num, signed } from './ui'
+import { Button, Chip, Empty, SectionTitle, Select, euro, num } from './ui'
 import './explore.css'
 
 type StatusFilter = 'all' | 'risks' | 'opportunities' | 'holds' | 'watch' | 'healthy'
@@ -50,6 +50,19 @@ function costTone(kpi: Kpi): Tone {
   return kpi.tone === 'bad' ? 'bad' : 'neutral'
 }
 
+function fmtMoney(value: N): string {
+  if (value === null || !Number.isFinite(value)) return 'N/A'
+  const isWhole = Math.abs(value - Math.round(value)) < 0.005
+  return euro(value, isWhole ? 0 : 2)
+}
+
+function fmtWholeSigned(value: N, unit: '%' | 'pp'): string {
+  if (value === null || !Number.isFinite(value)) return ''
+  const rounded = Math.round(value)
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '−' : ''
+  return `${sign}${Math.abs(rounded)}${unit === 'pp' ? ' pp' : '%'}`
+}
+
 function fmtRate(value: N): string {
   if (value === null || !Number.isFinite(value)) return 'N/A'
   const rounded = Math.round(value * 10) / 10
@@ -58,10 +71,7 @@ function fmtRate(value: N): string {
 
 function fmtValue(value: N, unit: Kpi['unit']): string {
   if (value === null) return 'N/A'
-  if (unit === '€') {
-    const isWhole = Math.abs(value - Math.round(value)) < 0.005
-    return euro(value, isWhole ? 0 : 2)
-  }
+  if (unit === '€') return fmtMoney(value)
   if (unit === '%') return fmtRate(value)
   return num(Math.round(value))
 }
@@ -74,10 +84,10 @@ function fmtKpi(kpi: Kpi): string {
 function fmtDelta(kpi: Kpi): string {
   if (kpi.status === 'unavailable' || kpi.value === null) return ''
   if (kpi.unit === '%' && kpi.change.points !== null) {
-    return signed(kpi.change.points, 'pp')
+    return fmtWholeSigned(kpi.change.points, 'pp')
   }
   if (kpi.change.rel !== null) {
-    return signed(kpi.change.rel, '%')
+    return fmtWholeSigned(kpi.change.rel, '%')
   }
   return ''
 }
@@ -238,8 +248,8 @@ function StageCheckRow({ stage }: { stage: FunnelStage }) {
   let rateDrop5 = false
   let rateChipTone: Tone = 'neutral'
   if (stage.rate !== null && stage.baselineRate !== null) {
-    const diff = Math.round((stage.rate - stage.baselineRate) * 10) / 10
-    rateDeltaText = signed(diff, 'pp')
+    const diff = stage.rate - stage.baselineRate
+    rateDeltaText = fmtWholeSigned(diff, 'pp')
     rateDrop5 = diff <= -5
     rateChipTone = diff <= -5 ? 'bad' : diff >= 5 ? 'good' : 'neutral'
   }
@@ -478,58 +488,60 @@ export function Explore() {
     <>
       <PageHeader title="Explore" />
       <div className="ex-root">
-        <div className="ex-context-bar">
-          <p className="ex-context-line">{scopeSummaryText}</p>
-          {isFilteredByHeader && (
-            <Button variant="ghost" size="sm" onClick={handleShowAllMarkets}>
-              Show all markets
-            </Button>
-          )}
-        </div>
-
-        <section className="ex-controls" aria-label="Search and status filter">
-          <div className="ex-search-wrap">
-            <Search size={16} className="ex-search-icon" aria-hidden="true" />
-            <input
-              type="search"
-              data-testid="explore-search"
-              className="ex-search-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search scopes or decisions"
-              aria-label="Search scopes and decisions"
-            />
-            {query && (
-              <button
-                type="button"
-                className="ex-search-clear"
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
+        <div className="ex-top-band">
+          <div className="ex-context-bar">
+            <p className="ex-context-line">{scopeSummaryText}</p>
+            {isFilteredByHeader && (
+              <Button variant="ghost" size="sm" onClick={handleShowAllMarkets}>
+                Show all markets
+              </Button>
             )}
           </div>
 
-          <div className="ex-filter-group" role="group" aria-label="Filter by status">
-            {STATUS_FILTERS.map((f) => {
-              const active = statusFilter === f.key
-              const count = statusCounts[f.key]
-              return (
+          <section className="ex-controls" aria-label="Search and status filter">
+            <div className="ex-search-wrap">
+              <Search size={16} className="ex-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                data-testid="explore-search"
+                className="ex-search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search scopes or decisions"
+                aria-label="Search scopes and decisions"
+              />
+              {query && (
                 <button
-                  key={f.key}
                   type="button"
-                  className={`ex-filter-btn${active ? ' is-active' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => setStatusFilter(f.key)}
+                  className="ex-search-clear"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
                 >
-                  <span>{f.label}</span>
-                  <span className="ex-filter-count">{count}</span>
+                  <X size={14} aria-hidden="true" />
                 </button>
-              )
-            })}
-          </div>
-        </section>
+              )}
+            </div>
+
+            <div className="ex-filter-group" role="group" aria-label="Filter by status">
+              {STATUS_FILTERS.map((f) => {
+                const active = statusFilter === f.key
+                const count = statusCounts[f.key]
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    className={`ex-filter-btn${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setStatusFilter(f.key)}
+                  >
+                    <span>{f.label}</span>
+                    <span className="ex-filter-count">{count}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        </div>
 
         <section className="ex-section" aria-labelledby="ex-scopes-heading">
           <SectionTitle
@@ -595,7 +607,7 @@ export function Explore() {
                         <div className="ex-cpa-row">
                           <span className={`ex-cpa-value u-ink-${cpaTone}`}>{fmtKpi(item.cpa)}</span>
                           {item.cpa.status === 'ok' && item.cpa.target !== null && (
-                            <span className="ex-cpa-target">vs {euro(item.cpa.target)} target</span>
+                            <span className="ex-cpa-target">vs {fmtMoney(item.cpa.target)} target</span>
                           )}
                         </div>
                       </div>
@@ -618,7 +630,7 @@ export function Explore() {
                             <span className="ex-sub-reason">
                               {item.cpa.status === 'unavailable' &&
                               item.cpa.reason === item.acquisitions.reason
-                                ? 'see cost'
+                                ? 'Held: outcome report not released'
                                 : item.acquisitions.reason}
                             </span>
                           ) : null}
@@ -634,7 +646,7 @@ export function Explore() {
                           ) : item.spend.status === 'unavailable' && item.spend.reason ? (
                             <span className="ex-sub-reason">
                               {item.cpa.status === 'unavailable' && item.cpa.reason === item.spend.reason
-                                ? 'see cost'
+                                ? 'Held: spend match pending'
                                 : item.spend.reason}
                             </span>
                           ) : null}

@@ -1585,8 +1585,14 @@ export function decide(
       ? 'Due ' + lower(deadline.label)
       : 'Review with the ' + lower(deadline.label)
   const third = partners.find((x) => x !== call.partner && x !== call.owner)
+  // A pasted note outlives the screen: name the target and give the event a clock time, not a countdown.
+  const pasted = copy.summary
+    .replace(' is within target.', ' is within the ' + eur(o.cpa.target) + ' target.')
+    .replace(/\(confirmed, in -?\d+ h\)/, () =>
+      b.calendar.local_start ? '(confirmed, starts ' + b.calendar.local_start.replace(/ \d{4},/, ',') + ')' : '(confirmed)',
+    )
   const parts = [
-    scope.label + ', ' + formatDay(day) + ' report (' + call.label.toLowerCase() + '): ' + copy.summary,
+    scope.label + ', ' + formatDay(day) + ' report (' + call.label.toLowerCase() + '): ' + pasted,
     short[call.owner] + ' leads: ' + copy.actions[indexOf(call.owner)],
     short[call.partner] +
       ': ' +

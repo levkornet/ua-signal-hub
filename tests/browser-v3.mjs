@@ -236,8 +236,9 @@ group('Local save and clipboard', async (p, requests) => {
   assert.ok(
     handoff.endsWith('Demo on synthetic data, not a live alert. Nothing was changed in any platform.'),
   )
-  await btn(p, /^Copy text$/i).click()
+  await panel(p).getByText('Handoff copied.', { exact: true }).waitFor()
   await p.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, handoff)
+  await btn(p, /^Copy text$/i).click()
   assert.match(await text(p, 'save-decision'), /Save local decision/i)
   await saveDraft(p)
   await close(p)
@@ -252,6 +253,38 @@ group('Local save and clipboard', async (p, requests) => {
   await records(p).first().waitFor()
   assert.equal(await records(p).count(), 1)
   assert.deepEqual(requests.slice(before), [], 'Unexpected traffic during local actions')
+})
+
+group('Blocked clipboard selects the handoff preview', async (p) => {
+  const session = await p.context().newCDPSession(p)
+  const { browserContextId } = (await session.send('Target.getTargetInfo')).targetInfo
+  for (const allowWithoutSanitization of [true, false]) {
+    await session.send('Browser.setPermission', {
+      permission: { name: 'clipboard-write', allowWithoutSanitization },
+      setting: 'denied',
+      origin: new URL(p.url()).origin,
+      browserContextId,
+    })
+  }
+  assert.equal(
+    await p.evaluate(async () => (await navigator.permissions.query({ name: 'clipboard-write' })).state),
+    'denied',
+  )
+  // Chromium may still allow legacy copy on a trusted click even with clipboard-write denied.
+  await p.evaluate(() => {
+    document.execCommand = () => false
+  })
+  await open(p)
+  await click(p, 'copy-handoff')
+  await panel(p)
+    .getByText('Copy blocked by the browser. Select the text below and copy it.', { exact: true })
+    .waitFor()
+  const preview = await text(p, 'handoff-preview')
+  assert.ok(preview.length > 0)
+  await p.waitForFunction(
+    (expected) => window.getSelection()?.toString().replace(/\s+/g, ' ').trim() === expected,
+    preview,
+  )
 })
 
 async function saveDraft(p) {
@@ -280,6 +313,13 @@ group('Toast expiry and navigation', async (p) => {
 })
 group('Saved owner and next step match the operator lens', async (p) => {
   await open(p)
+  const partners = await flat(
+    panel(p)
+      .locator('p')
+      .filter({ hasText: /^Partners:/ }),
+  )
+  assert.match(partners, /\bASO\b/)
+  assert.doesNotMatch(partners, /\bSports\b/i)
   const step = await flat(id(p, 'panel-next-step').locator('p').first())
   await saveDraft(p)
   await close(p)
@@ -288,14 +328,40 @@ group('Saved owner and next step match the operator lens', async (p) => {
   const summary = await flat(row)
   assert.match(summary, /Sports social|Paid Social · Sports/i)
   assert.ok(summary.includes(step), 'Draft must display the operator next step')
+  await row.locator('button[aria-expanded=false]').click()
+  const savedPartners = await flat(row.locator('p').filter({ hasText: /^Partners:/ }))
+  assert.equal(savedPartners, partners)
   await click(p, 'nav-data')
   await tab(p, 'data')
   const { records: saved, model } = JSON.parse((await download(p, 'export-brief')).data)
   const draft = saved.find((r) => r.origin === 'local' && r.scopeId === 'ES1')
   assert.equal(draft.ownerRole, 'Sports')
+  assert.ok(draft.partners.includes('ASO') && !draft.partners.includes(draft.ownerRole))
   assert.equal(draft.nextStep, step)
   assert.equal(draft.nextStep, model.decisions.find((d) => d.scope.id === 'ES1').actions[draft.ownerRole])
 })
+group('Panel isolates the Brief and reset restores its contents', async (p) => {
+  const original = await text(p, 'brief-main')
+  await open(p)
+  await click(p, 'whatif-ES1-spend')
+  const reset = id(p, 'brief-modified').locator('button')
+  await reset.waitFor()
+  assert.match(await text(p, 'kpi-cpa'), /€50/)
+  assert.equal(await p.locator('.v3-app[inert][aria-hidden=true]').count(), 1)
+  assert.equal(
+    await reset.evaluate((el) => {
+      el.focus()
+      return document.activeElement === el
+    }),
+    false,
+  )
+  await assert.rejects(reset.click({ trial: true, timeout: 400 }), { name: 'TimeoutError' })
+  await click(panel(p), 'whatif-reset')
+  await close(p)
+  assert.equal(await p.locator('.v3-app[inert],.v3-app[aria-hidden=true]').count(), 0)
+  assert.equal(await text(p, 'brief-main'), original)
+})
+
 group('What-if: count-only, full fix and reset', async (p) => {
   const hold = id(p, 'decision-row').filter({ hasText: /measurement hold/i })
   await open(p, hold)
@@ -439,6 +505,23 @@ group('Measurement lead order across all markets', async (p) => {
   assert.match(await flat(panel(p)), /Spain\s*·\s*Sports\s*·\s*Web path/i)
   assert.match(await text(p, 'panel-evidence'), /100 verified vs 72 matched/i)
 })
+group('PPC cost and change formatting across views', async (p) => {
+  await select(p, 'lens-select', 'PPC')
+  const check = async (locator) => {
+    const s = await flat(locator)
+    assert.match(s, /€37\.50\b/)
+    assert.match(s, /−1% vs base/)
+    assert.doesNotMatch(s, /[+−-]\d+\.\d+%/)
+  }
+  await check(id(p, 'kpi-cpa'))
+  await open(p)
+  await check(id(p, 'panel-impact'))
+  await close(p)
+  await click(p, 'nav-explore')
+  await check(id(p, 'scope-tile').filter({ hasText: /Tidewater Cup/i }))
+  assert.doesNotMatch(await flat(id(p, 'scope-tile').filter({ hasText: /Web path/i })), /see cost/i)
+})
+
 group('Explore search, tiles and mobile', async (p) => {
   await click(p, 'nav-explore')
   const tiles = id(p, 'scope-tile'),
@@ -480,6 +563,70 @@ group('Explore sorting', async (p) => {
   assert.notDeepEqual(await order(), sorted)
   assert.deepEqual((await order()).sort(), sorted.sort())
 })
+async function checkReport(p, row) {
+  assert.equal(await id(p, 'health-chip').count(), 0)
+  assert.equal(await p.locator('.v3-report').count(), 0)
+  for (const r of await id(p, 'record-row').all()) {
+    const local = (await r.getAttribute('data-record-id')).endsWith('2027-01-15')
+    assert.match(
+      await flat(r.locator('.dc-row-meta')),
+      local ? /From the 15 Jan report/ : /From the 8 Jan report/,
+    )
+  }
+  assert.match(await text(row, 'outcome-verdict'), /From the 15 Jan report · Compared with the 22 Jan report/)
+}
+async function checkAnnouncement(p, row, scope) {
+  const live = await flat(p.locator('.u-sr[role=status][aria-live=polite]'))
+  assert.match(
+    live,
+    scope === 'ES1'
+      ? /Follow-up measured: improved/i
+      : scope === 'ES3'
+        ? /Follow-up blocked: evidence still on hold/i
+        : /Follow-up read: outcome not readable yet/i,
+  )
+  assert.ok(await id(row, 'outcome-verdict').isVisible())
+  assert.equal(
+    await p.locator('[data-testid=toast]:visible').count(),
+    0,
+    'Unexpected toast: ' + (await id(p, 'toast').allInnerTexts()).join(' '),
+  )
+}
+for (const [scope, width, height] of [
+  ['ES1', 390, 844],
+  ['ES1', 1440, 900],
+  ['ES3', 1440, 900],
+  ['UK2', 1440, 900],
+]) {
+  group(
+    'Follow-up report and toast ' + scope + ' ' + width,
+    async (p) => {
+      if (scope === 'UK2') await select(p, 'market-select', 'UK')
+      if (scope !== 'ES1') await select(p, 'lens-select', 'Measurement')
+      await seed(p)
+      await click(p, 'nav-decisions')
+      const row = p.locator('[data-record-id="BD:' + scope + ':2027-01-15"]')
+      await row.locator('button[aria-expanded=false]').click()
+      await btn(row, /^mark as open$/i).click()
+      await click(row, 'load-followup')
+      const result = await text(row, 'outcome-verdict')
+      await checkReport(p, row)
+      if (scope === 'ES3') {
+        assert.match(result, /Follow-up blocked: evidence still on hold/)
+        assert.doesNotMatch(
+          await flat(row),
+          /Outcome measured|Cost change of at least 10%|Materiality threshold/i,
+        )
+        assert.match(result, /Dependency check Outcome mapping passes and verified equals matched counts/)
+      } else if (scope === 'UK2') {
+        assert.match(result, /Not assessable/)
+        assert.match(result, /not mature/i)
+      } else assert.match(result, /Outcome measured/)
+      await checkAnnouncement(p, row, scope)
+    },
+    { width, height },
+  )
+}
 group('Decisions, review, reopen and measured follow-up', async (p) => {
   await seed(p)
   await click(p, 'nav-decisions')
@@ -503,6 +650,7 @@ group('Decisions, review, reopen and measured follow-up', async (p) => {
   await records(id(p, 'group-open')).waitFor()
   await click(row, 'load-followup')
   const verdict = await text(row, 'outcome-verdict')
+  await checkReport(p, row)
   assert.match(verdict, /improved/i)
   assert.match(verdict, /before/i)
   assert.match(verdict, /after/i)
@@ -539,6 +687,72 @@ group('Source status and quiet day', async (p) => {
   assert.equal(await id(p, 'open-decision').count(), 0)
   await shot(p, '07-quiet-day')
 })
+group(
+  'Phone cohort, target, base and all-market heading',
+  async (p) => {
+    const cost = await text(p, 'kpi-cpa')
+    assert.match(cost, /Target €45/)
+    assert.match(cost, /Base €40/i)
+    assert.match(await flat(p.locator('.v3-head-scope')), /App acquisition cohort/)
+    assert.match(await flat(p.locator('#br-perf')), /Mature cohort vs 4 matched Fridays/)
+    await aboveFold(p, p.locator('#br-perf'), 'cohort')
+    await p.locator('.v3-filter-toggle').click()
+    await select(p, 'market-select', 'All')
+    const header = await flat(p.locator('.v3-head-title'))
+    assert.match(header, /All markets/)
+    assert.doesNotMatch(header, /Spain/i)
+    const tiles = await id(p, 'kpi-scope').all()
+    assert.equal(tiles.length, 3)
+    let bottom = 0
+    for (const tile of tiles) {
+      const box = await tile.boundingBox()
+      assert.ok(box.y >= bottom)
+      bottom = box.y + box.height
+    }
+  },
+  { width: 390, height: 844 },
+)
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+]) {
+  group(
+    'ES3 and H2 hold evidence and panel read time ' + width,
+    async (p) => {
+      if (width === 390) await p.locator('.v3-filter-toggle').click()
+      await select(p, 'lens-select', 'Measurement')
+      const check = async () => {
+        assert.match(await flat(top(p)), /Measurement hold/i)
+        const chip = id(top(p), 'evidence-chip').filter({ hasText: 'Cost / acquisition' })
+        assert.equal(await flat(chip.locator('.u-ev-change')), 'N/A')
+      }
+      assert.match(await flat(top(p)), /100 vs 72/)
+      await check()
+      await click(p, 'nav-data')
+      await tab(p, 'scenarios')
+      await select(p, 'scenario-select', 'H2')
+      await select(p, 'clock-select', '8')
+      await click(p, 'nav-brief')
+      await check()
+      await open(p)
+      await btn(panel(p), /Read at 14:00/).click()
+      const banner = await text(panel(p), 'whatif-banner')
+      assert.match(banner, /Read at 14:00 instead of 08:00\. Same inputs, same rules\./)
+      assert.doesNotMatch(banner, /What-if applied/i)
+      await close(p)
+      await click(p, 'nav-data')
+      await tab(p, 'scenarios')
+      assert.match(await text(p, 'read-time'), /reading at 14:00 instead of 08:00/)
+      assert.equal(
+        await id(p, 'whatif-list').count(),
+        0,
+        'Unexpected what-if: ' + (await id(p, 'whatif-list').allInnerTexts()).join(' '),
+      )
+      assert.match(await text(p, 'whatif-none'), /^None\./)
+    },
+    { width, height },
+  )
+}
 group('Read clock: late evidence and rewind', async (p) => {
   await click(p, 'nav-data')
   await tab(p, 'scenarios')

@@ -13,6 +13,7 @@ import {
   initial3,
   measure,
   RecordError,
+  partnersFor,
   followUpReadTime,
   recordReadTime,
   auditTimeLabel,
@@ -361,4 +362,74 @@ test('R11 · store: corrupt copy is never overwritten silently; embedded and blo
   await m.save(m.state)
   fakeBrowser(new Map(), { noStorage: true })
   a.equal((await openStore3(initial3)).kind, 'tab')
+})
+
+test('R12 · a blocked follow-up is logged as blocked, never as an outcome measured', () => {
+  const hold = buildBrief({ ...initial3, filters: { ...initial3.filters, role: 'All' } }).decisions.find(
+    (x) => x.scope.id === 'ES3',
+  )!
+  let rs = saveRecord([], hold, {}, ctx({ asOf: hold.asOf }))
+  rs = transition(rs, hold.id, 'open', ctx({ asOf: hold.asOf }))
+  const r = one(rs, hold.id)
+  const o = measure(r, reportsFor(r)[0])
+  rs = attachOutcome(rs, hold.id, o, ctx({ asOf: hold.asOf }))
+  const last = one(rs, hold.id).history.at(-1)!
+  a.equal(last.event, 'Follow-up blocked')
+  a.match(last.note, /follow-up blocked: evidence still on hold\. Cost not read/)
+  a.ok(!one(rs, hold.id).history.some((h) => h.event === 'Outcome measured'))
+  a.equal(one(rs, hold.id).outcome?.status, 'blocked')
+  // Forged: a blocked verdict with a measured status, or a measured status without a cost, is rejected.
+  a.throws(() => attachOutcome(rs, hold.id, { ...o, status: 'measured' }, ctx()), /valid measurement/)
+  a.throws(
+    () => attachOutcome(rs, hold.id, { ...o, verdict: 'improved', status: 'not_readable' }, ctx()),
+    /valid measurement/,
+  )
+  a.ok(!decode3(JSON.stringify({ ...blank3(initial3), records: rs }), initial3).corrupt)
+  // Immature: 'Follow-up read'. Measured: 'Outcome measured'.
+  const uk2 = buildBrief({
+    ...initial3,
+    filters: { ...initial3.filters, market: 'All', product: 'All', role: 'All' },
+  }).decisions.find((x) => x.scope.id === 'UK2')!
+  let r2 = saveRecord([], uk2, {}, ctx({ asOf: uk2.asOf }))
+  r2 = transition(r2, uk2.id, 'open', ctx({ asOf: uk2.asOf }))
+  r2 = attachOutcome(r2, uk2.id, measure(r2[0], reportsFor(r2[0])[0]), ctx({ asOf: uk2.asOf }))
+  a.equal(r2[0].history.at(-1)!.event, 'Follow-up read')
+  let r3 = transition(saveRecord([], d1, {}, ctx()), d1.id, 'open', ctx())
+  r3 = attachOutcome(r3, d1.id, measure(r3[0], reportsFor(r3[0])[0]), ctx())
+  a.equal(r3[0].history.at(-1)!.event, 'Outcome measured')
+})
+
+test('R13 · partners: every role with a check except the owner, with the decision lead when owner differs', () => {
+  a.equal(d1.ownerRole, 'ASO')
+  const checkOwners = d1.checks.map((c) => c.owner)
+  // Saved with the default owner (the lead): never lists itself.
+  const asLead = saveRecord([], d1, {}, ctx())[0]
+  a.ok(!asLead.partners.includes(asLead.ownerRole))
+  a.deepEqual(
+    asLead.partners,
+    [...new Set(checkOwners)].filter((r) => r !== 'ASO'),
+  )
+  // Saved with Sports as owner: Sports is not its own partner and ASO (the lead) is included, first.
+  const asSports = saveRecord([], d1, { ownerRole: 'Sports' }, ctx())[0]
+  a.equal(asSports.ownerRole, 'Sports')
+  a.ok(!asSports.partners.includes('Sports'))
+  a.equal(asSports.partners[0], 'ASO')
+  for (const r of checkOwners) if (r !== 'Sports') a.ok(asSports.partners.includes(r), r)
+  // Changing the owner later recomputes the list.
+  let rs = saveRecord([], d1, {}, ctx())
+  rs = saveRecord(rs, d1, { ownerRole: 'Measurement' }, ctx())
+  a.deepEqual(rs[0].partners, partnersFor(d1, 'Measurement'))
+  a.ok(rs[0].partners.includes('ASO') && !rs[0].partners.includes('Measurement'))
+  // Pure rule on a constructed decision.
+  const fake = {
+    ownerRole: 'ASO' as const,
+    checks: [
+      { owner: 'ASO' as const, kind: 'lead' as const, text: '' },
+      { owner: 'Sports' as const, kind: 'partner' as const, text: '' },
+      { owner: 'PPC' as const, kind: 'partner' as const, text: '' },
+    ],
+  }
+  a.deepEqual(partnersFor(fake, 'ASO'), ['Sports', 'PPC'])
+  a.deepEqual(partnersFor(fake, 'Sports'), ['ASO', 'PPC'])
+  a.deepEqual(partnersFor(fake, 'Measurement'), ['ASO', 'Sports', 'PPC'])
 })

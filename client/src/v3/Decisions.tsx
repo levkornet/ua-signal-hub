@@ -20,6 +20,7 @@ import {
   auditTimeLabel,
   canMove,
   evidenceChanged,
+  isFollowUpEvent,
   reportsFor,
   type DecisionRecord,
   type FollowUpReport,
@@ -29,7 +30,6 @@ import {
   type Verdict,
 } from '@shared/v3'
 import { useV3 } from './ctx'
-import { PageHeader } from './Shell'
 import { Button, Card, Chip, Empty, euro, num, pct } from './ui'
 import './decisions.css'
 
@@ -52,7 +52,13 @@ const VERDICT_META: Record<Verdict, { label: string; tone: Tone }> = {
   improved: { label: 'Improved', tone: 'good' },
   worsened: { label: 'Worsened', tone: 'bad' },
   inconclusive: { label: 'Inconclusive', tone: 'warn' },
-  blocked: { label: 'Blocked', tone: 'bad' },
+  blocked: { label: 'Follow-up blocked', tone: 'neutral' },
+}
+
+const CRITERION_STATE_LABELS: Record<MeasuredOutcome['materiality']['state'], string> = {
+  met: 'Met',
+  not_met: 'Not met',
+  not_assessable: 'Not assessable',
 }
 
 const QUALITY_STATE_LABELS: Record<MeasuredOutcome['qualityState'], string> = {
@@ -94,6 +100,13 @@ function isOverdue(record: DecisionRecord, readDate: string): boolean {
   return record.due < readDate
 }
 
+function datasetLabel(record: DecisionRecord): string {
+  if (record.origin === 'sample' || record.snapshotId.startsWith('SAMPLE-')) {
+    return 'Example synthetic dataset'
+  }
+  return 'Synthetic brief dataset'
+}
+
 function RecordStatusIcon({ kind }: { kind: string }) {
   const props = { size: 13, strokeWidth: 2.1, 'aria-hidden': true as const }
   switch (kind) {
@@ -129,23 +142,26 @@ function buildSummary(record: DecisionRecord): string {
   const verdictLabel = record.outcome ? ` · ${VERDICT_META[record.outcome.verdict].label}` : ''
   const lines = [
     `${record.title} (${record.scopeLabel})`,
+    `From the ${fmtDay(record.reportDate)} report (${datasetLabel(record)}).`,
     `Status: ${stateLabel}${verdictLabel}. Owner: ${ROLE_LABELS[record.ownerRole]}. Due: ${fmtDay(record.due)}.`,
     `Next step: ${record.nextStep}`,
   ]
   if (record.note.trim()) lines.push(`Note: ${record.note.trim()}`)
   if (record.outcome) {
     const o = record.outcome
+    const criterionState = CRITERION_STATE_LABELS[o.materiality.state]
     lines.push(
-      `Measured outcome (${VERDICT_META[o.verdict].label}): ${o.reason} ` +
+      `${o.statusLabel} (compared with the ${fmtDay(o.reportDate)} report): ${o.reason} ` +
         `Cost / acquisition ${euro(o.before.cpa)} -> ${euro(o.after.cpa)}; ` +
         `verified acquisitions ${num(o.before.acquisitions)} -> ${num(o.after.acquisitions)}; ` +
         `matched spend ${euro(o.before.spend)} -> ${euro(o.after.spend)}; ` +
         `quality ${pct(o.before.quality)} -> ${pct(o.after.quality)}. ` +
-        `Source: ${o.reportLabel} (${fmtDay(o.reportDate)}), ${CONFIDENCE_LABELS[o.confidence].toLowerCase()}.`,
+        `Criterion: ${o.materiality.threshold} (${criterionState}). ` +
+        `Source: ${o.reportLabel}, ${CONFIDENCE_LABELS[o.confidence].toLowerCase()}.`,
     )
     lines.push('Compares two reports. It does not show the step was carried out or caused the change.')
   } else {
-    lines.push('Outcome: Not measured yet.')
+    lines.push('Follow-up: Not measured yet.')
   }
   lines.push('Saved in this browser only; nobody is notified.')
   return lines.join('\n')
@@ -170,13 +186,24 @@ function measuredSummary(records: DecisionRecord[]): string {
   if (counts.improved > 0) parts.push(`${counts.improved} improved`)
   if (counts.worsened > 0) parts.push(`${counts.worsened} worsened`)
   if (counts.inconclusive > 0) parts.push(`${counts.inconclusive} inconclusive`)
-  if (counts.blocked > 0) parts.push(`${counts.blocked} blocked`)
+  if (counts.blocked > 0) parts.push(`${counts.blocked} follow-up blocked`)
   return `Measured so far: ${parts.join(' · ')}`
 }
 
-function OutcomeBlock({ outcome, successCriterion }: { outcome: MeasuredOutcome; successCriterion: string }) {
+function OutcomeBlock({
+  outcome,
+  successCriterion,
+  recordReportDate,
+}: {
+  outcome: MeasuredOutcome
+  successCriterion: string
+  recordReportDate: string
+}) {
   const v = VERDICT_META[outcome.verdict]
+  const tone: Tone = outcome.status === 'blocked' ? 'neutral' : v.tone
   const showControl = outcome.comparison === 'comparable_control' && outcome.control !== null
+  const criterionState = outcome.materiality.state
+  const criterionStateLabel = CRITERION_STATE_LABELS[criterionState]
   const rows: { label: string; before: string; after: string; control: string }[] = [
     {
       label: 'Cost / acquisition',
@@ -209,9 +236,16 @@ function OutcomeBlock({ outcome, successCriterion }: { outcome: MeasuredOutcome;
   const basisLabel = outcome.basis === 'test_result' ? 'Test result' : 'Follow-up report'
 
   return (
-    <div className={`dc-outcome dc-outcome--${v.tone}`} data-testid="outcome-verdict">
+    <div className={`dc-outcome dc-outcome--${tone}`} data-testid="outcome-verdict">
+      <div className="dc-outcome-status-row">
+        <span className="dc-outcome-status">{outcome.statusLabel}</span>
+        <span className="dc-outcome-compare">
+          From the {fmtDay(recordReportDate)} report · Compared with the {fmtDay(outcome.reportDate)} report
+        </span>
+      </div>
+
       <div className="dc-outcome-head">
-        <span className={`dc-verdict dc-verdict--${v.tone}`}>
+        <span className={`dc-verdict dc-verdict--${tone}`}>
           <RecordStatusIcon kind={outcome.verdict} />
           <span>{v.label}</span>
         </span>
@@ -227,8 +261,8 @@ function OutcomeBlock({ outcome, successCriterion }: { outcome: MeasuredOutcome;
           <thead>
             <tr>
               <th scope="col">Metric</th>
-              <th scope="col">Before</th>
-              <th scope="col">After</th>
+              <th scope="col">Before ({fmtDay(recordReportDate)})</th>
+              <th scope="col">After ({fmtDay(outcome.reportDate)})</th>
               {showControl && <th scope="col">Control</th>}
             </tr>
           </thead>
@@ -247,9 +281,11 @@ function OutcomeBlock({ outcome, successCriterion }: { outcome: MeasuredOutcome;
 
       <dl className="dc-facts">
         <div>
-          <dt>Materiality threshold</dt>
+          <dt>{outcome.status === 'blocked' ? 'Dependency check' : 'Materiality threshold'}</dt>
           <dd>
-            {outcome.materiality.threshold} ({outcome.materiality.met ? 'Met' : 'Not met'})
+            {outcome.materiality.threshold}{' '}
+            <span className="dc-criterion-state">({criterionStateLabel})</span>
+            {outcome.materiality.reason && criterionState !== 'met' ? ` · ${outcome.materiality.reason}` : ''}
           </dd>
         </div>
         <div>
@@ -326,6 +362,8 @@ function RecordCard({
 }: RecordCardProps) {
   const stateMeta = STATE_META[record.state]
   const verdictMeta = record.outcome ? VERDICT_META[record.outcome.verdict] : null
+  const verdictTone: Tone =
+    record.outcome?.status === 'blocked' ? 'neutral' : (verdictMeta?.tone ?? 'neutral')
   const overdue = isOverdue(record, readDate)
   const hasFollowUp = availableReports.length > 0
   const allowOpen = canMove(record.state, 'open')
@@ -333,11 +371,11 @@ function RecordCard({
   const allowDismissed = canMove(record.state, 'dismissed')
   const allowReopen = canMove(record.state, 'reopen')
 
-  // One primary action per card: after a verdict, 'Mark reviewed' is primary;
-  // if a follow-up is ready to load on an Open record with no verdict yet, the load button is primary;
-  // for a draft, 'Mark as open' is primary.
   const reviewedPrimary = allowReviewed && (Boolean(record.outcome) || !hasFollowUp)
   const openPrimary = allowOpen
+
+  const followUpHeading =
+    record.outcome && record.outcome.status !== 'measured' ? 'Follow-up check' : 'Measured follow-up'
 
   return (
     <Card
@@ -361,6 +399,10 @@ function RecordCard({
             <span className="dc-dot" aria-hidden="true">
               ·
             </span>
+            <span>From the {fmtDay(record.reportDate)} report</span>
+            <span className="dc-dot" aria-hidden="true">
+              ·
+            </span>
             <span>{ROLE_LABELS[record.ownerRole]}</span>
             <span className="dc-dot" aria-hidden="true">
               ·
@@ -377,7 +419,7 @@ function RecordCard({
             {stateMeta.label}
           </Chip>
           {verdictMeta && record.outcome && (
-            <Chip tone={verdictMeta.tone} icon={<RecordStatusIcon kind={record.outcome.verdict} />}>
+            <Chip tone={verdictTone} icon={<RecordStatusIcon kind={record.outcome.verdict} />}>
               {verdictMeta.label}
             </Chip>
           )}
@@ -406,6 +448,9 @@ function RecordCard({
           <div className="dc-section">
             <h3 className="dc-section-title">Next step</h3>
             <p className="dc-text">{record.nextStep}</p>
+            <p className="dc-muted-line">
+              From the {fmtDay(record.reportDate)} report · {datasetLabel(record)} ({record.snapshotId})
+            </p>
             {staleEvidence && <p className="dc-stale">Evidence changed since this record was saved.</p>}
             {record.partners.length > 0 && (
               <p className="dc-muted-line">
@@ -442,9 +487,13 @@ function RecordCard({
           </div>
 
           <div className="dc-section">
-            <h3 className="dc-section-title">Measured follow-up</h3>
+            <h3 className="dc-section-title">{followUpHeading}</h3>
             {record.outcome ? (
-              <OutcomeBlock outcome={record.outcome} successCriterion={record.successCriterion} />
+              <OutcomeBlock
+                outcome={record.outcome}
+                successCriterion={record.successCriterion}
+                recordReportDate={record.reportDate}
+              />
             ) : record.state === 'draft' ? (
               <p className="dc-unmeasured">Mark as open to compare it with a later follow-up report.</p>
             ) : (
@@ -487,7 +536,7 @@ function RecordCard({
                     {record.history.map((entry) => {
                       const timeText = auditTimeLabel(record, entry)
                       const demoTime =
-                        entry.event === 'Outcome measured' && record.outcome
+                        isFollowUpEvent(entry.event) && record.outcome
                           ? `${fmtDay(record.outcome.reportDate)} report · ${timeText}`
                           : timeText
                       return (
@@ -587,13 +636,22 @@ export function Decisions() {
     setExpanded((prev) => ({ ...prev, [recordId]: true }))
   }
 
-  const pageScope =
-    'Saved in this browser only; nobody is notified. All scopes, not filtered by the brief filters.'
+  const header = (
+    <header className="v3-head dc-head">
+      <div className="v3-head-title">
+        <h1>Decisions</h1>
+        <p className="v3-head-scope">
+          Saved in this browser only; nobody is notified. All scopes, not filtered by the brief filters. Each
+          record carries its own report date and dataset.
+        </p>
+      </div>
+    </header>
+  )
 
   if (records.length === 0) {
     return (
       <div className="dc-page">
-        <PageHeader title="Decisions" scope={pageScope} filters={false} />
+        {header}
         <Empty
           title="No decisions saved yet"
           icon={<FileText size={22} aria-hidden="true" className="dc-empty-icon" />}
@@ -642,7 +700,7 @@ export function Decisions() {
 
   return (
     <div className="dc-page">
-      <PageHeader title="Decisions" scope={pageScope} filters={false} />
+      {header}
 
       <p className="dc-learning" data-testid="measured-summary">
         {measuredSummary(records)}

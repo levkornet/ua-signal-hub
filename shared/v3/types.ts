@@ -257,7 +257,12 @@ export interface MeasuredOutcome {
   control: OutcomeNumbers | null
   /** Mature verified acquisitions behind the after value. */
   volume: N
-  materiality: { threshold: string; met: boolean }
+  /** The primary criterion. For a blocked follow-up this is the dependency (mapping passes and counts agree). */
+  materiality: { threshold: string; met: boolean; state: 'met' | 'not_met' | 'not_assessable'; reason: string }
+  /** 'measured' only when cost was read; 'not_readable' = immature, no denominator or no reference; 'blocked' = evidence still on hold. */
+  status: 'measured' | 'not_readable' | 'blocked'
+  /** For example 'Outcome measured' or 'Follow-up blocked: evidence still on hold'. */
+  statusLabel: string
   qualityState: 'held' | 'improved' | 'declined' | 'unknown'
   confidence: 'low' | 'medium' | 'high'
   limitations: string[]
@@ -267,7 +272,16 @@ export interface AuditEntry {
   id: string
   at: string
   asOf: string
-  event: 'Draft saved' | 'Opened' | 'Updated' | 'Outcome measured' | 'Reviewed' | 'Dismissed' | 'Reopened'
+  event:
+    | 'Draft saved'
+    | 'Opened'
+    | 'Updated'
+    | 'Outcome measured'
+    | 'Follow-up blocked'
+    | 'Follow-up read'
+    | 'Reviewed'
+    | 'Dismissed'
+    | 'Reopened'
   actor: Role
   note: string
   evidenceVersion: string

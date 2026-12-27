@@ -59,7 +59,16 @@ export const measuredOutcomeSchema = z
     after: outcomeNumbersSchema,
     control: outcomeNumbersSchema.nullable(),
     volume: num,
-    materiality: z.object({ threshold: z.string().min(1), met: z.boolean() }).strict(),
+    materiality: z
+      .object({
+        threshold: z.string().min(1),
+        met: z.boolean(),
+        state: z.enum(['met', 'not_met', 'not_assessable']),
+        reason: z.string(),
+      })
+      .strict(),
+    status: z.enum(['measured', 'not_readable', 'blocked']),
+    statusLabel: z.string().min(1),
     qualityState: z.enum(['held', 'improved', 'declined', 'unknown']),
     confidence: z.enum(['low', 'medium', 'high']),
     limitations: z.array(z.string().min(1)).min(1),
@@ -67,6 +76,14 @@ export const measuredOutcomeSchema = z
   })
   .strict()
   .superRefine((o, ctx) => {
+    if ((o.verdict === 'blocked') !== (o.status === 'blocked'))
+      ctx.addIssue({ code: 'custom', message: 'Blocked verdict and status disagree' })
+    if (o.status === 'measured' && o.after.cpa === null)
+      ctx.addIssue({ code: 'custom', message: 'A measured outcome needs a cost' })
+    if (o.materiality.met !== (o.materiality.state === 'met'))
+      ctx.addIssue({ code: 'custom', message: 'Criterion state disagrees' })
+    if ((o.verdict === 'improved' || o.verdict === 'worsened') && o.status !== 'measured')
+      ctx.addIssue({ code: 'custom', message: 'Only a measured outcome can improve or worsen' })
     if (o.verdict === 'blocked' && o.after.cpa !== null)
       ctx.addIssue({ code: 'custom', message: 'A blocked outcome cannot carry a cost' })
     if (o.verdict === 'improved' && o.qualityState === 'declined')
@@ -77,10 +94,20 @@ const events = [
   'Opened',
   'Updated',
   'Outcome measured',
+  'Follow-up read',
+  'Follow-up blocked',
   'Reviewed',
   'Dismissed',
   'Reopened',
 ] as const
+/** Audit events written by attachOutcome, by outcome status. Only 'measured' is an outcome measured. */
+export const outcomeEvent: Record<MeasuredOutcome['status'], AuditEntry['event']> = {
+  measured: 'Outcome measured',
+  not_readable: 'Follow-up read',
+  blocked: 'Follow-up blocked',
+}
+export const isFollowUpEvent = (e: AuditEntry['event']) =>
+  e === 'Outcome measured' || e === 'Follow-up read' || e === 'Follow-up blocked'
 export const auditEntrySchema = z
   .object({
     id: z.string().min(1),
@@ -141,7 +168,7 @@ export const decisionRecordSchema = z
       ctx.addIssue({ code: 'custom', message: 'Audit trail must start with the saved draft' })
     if (r.history[0].evidenceVersion !== r.evidenceVersion)
       ctx.addIssue({ code: 'custom', message: 'Saved evidence version does not match the first entry' })
-    if ((r.outcome !== null) !== r.history.some((h) => h.event === 'Outcome measured'))
+    if ((r.outcome !== null) !== r.history.some((h) => isFollowUpEvent(h.event)))
       ctx.addIssue({ code: 'custom', message: 'Outcome without an audit entry' })
     if (r.outcome && r.outcome.reportDate <= r.reportDate)
       ctx.addIssue({ code: 'custom', message: 'Outcome report must follow the decision report' })
@@ -200,6 +227,15 @@ export function currentOf(d: BusinessDecision): OutcomeNumbers {
 }
 
 /**
+ * Partners of a saved record: every role with a check on the decision except the saved owner, with the
+ * decision lead first whenever the owner is someone else. The owner is never listed as its own partner.
+ */
+export function partnersFor(d: Pick<BusinessDecision, 'ownerRole' | 'checks'>, owner: Role): Role[] {
+  const all = [d.ownerRole, ...(d.checks ?? []).map((c) => c.owner)]
+  return all.filter((r, i) => r !== owner && all.indexOf(r) === i)
+}
+
+/**
  * The default record a single click saves: the lens's next step, the decision deadline and owner.
  * Its history is empty: `saveRecord` adds the first audit entry. Useful as a form preview.
  */
@@ -214,7 +250,7 @@ export function draftFrom(d: BusinessDecision, ctx: RecordContext): DecisionReco
     label: d.label,
     disposition: d.businessDisposition,
     ownerRole: d.ownerRole,
-    partners: [...d.partners],
+    partners: partnersFor(d, d.ownerRole),
     nextStep: d.myNextAction.slice(0, LIMITS.nextStep),
     due: d.deadline.date < d.reportDate ? d.reportDate : d.deadline.date,
     note: '',
@@ -255,9 +291,9 @@ function checkClock(prev: DecisionRecord | undefined, ctx: RecordContext) {
   if (!ctx.snapshotId) fail('A snapshot is required.')
   // Outcome entries sit on the follow-up report's read time, and steps taken after reading a report inherit
   // it. Only the user's own read times before any follow-up set the clock that an edit may not predate.
-  const firstOutcome = prev?.history.find((h) => h.event === 'Outcome measured')?.asOf
+  const firstOutcome = prev?.history.find((h) => isFollowUpEvent(h.event))?.asOf
   const last = prev?.history
-    .filter((h) => h.event !== 'Outcome measured' && (!firstOutcome || h.asOf < firstOutcome))
+    .filter((h) => !isFollowUpEvent(h.event) && (!firstOutcome || h.asOf < firstOutcome))
     .at(-1)
   if (last && ctx.asOf < last.asOf)
     fail('This view predates a saved decision. Move to the latest read time to edit it.')
@@ -312,7 +348,8 @@ export function saveRecord(
   if (prev && (prev.scopeId !== d.scope.id || prev.reportDate !== d.reportDate))
     fail('Record identity changed.')
   const base = prev ?? draftFrom(d, ctx)
-  const next: DecisionRecord = { ...base, ...p }
+  const merged: DecisionRecord = { ...base, ...p }
+  const next: DecisionRecord = { ...merged, partners: partnersFor(d, merged.ownerRole) }
   if (next.due < next.reportDate) fail('Choose a due date on or after the report day.')
   if (!prev) {
     const first = { ...next, history: [] }
@@ -398,8 +435,12 @@ export function attachOutcome(
   const next = { ...prev, outcome: o.data as MeasuredOutcome }
   const e = entry(
     next,
-    'Outcome measured',
-    outcome.reportLabel + ': ' + outcome.verdict + '. ' + outcome.reason,
+    outcomeEvent[o.data!.status],
+    outcome.reportLabel +
+      ': ' +
+      (o.data!.status === 'measured' ? outcome.verdict : o.data!.statusLabel.toLowerCase()) +
+      '. ' +
+      outcome.reason,
     ctx,
     latestEvidence(prev),
     followUpReadTime(outcome.reportDate, prev.scopeId),
@@ -505,6 +546,7 @@ function seedDecision(s: Seed): BusinessDecision {
     stopCondition: s.stopCondition,
     evidenceVersion: s.evidenceVersion,
     current: s.atSave,
+    checks: s.partners.map((owner) => ({ owner, kind: 'partner', text: '' })),
   } as unknown as BusinessDecision
 }
 /** Seeded examples from earlier reports, marked origin 'sample'. Never decisions on the report day. */

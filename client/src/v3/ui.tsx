@@ -48,22 +48,21 @@ import type { Tone } from '@shared/v3'
 type N = number | null
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
+/** Money, same rule as the engine's eur: whole euros without decimals, otherwise exactly two. */
 export const euro = (n: N, digits = 0) =>
   n === null || !Number.isFinite(n)
     ? 'N/A'
     : '€' +
-      n.toLocaleString('en-GB', {
-        minimumFractionDigits: digits,
-        maximumFractionDigits: Number.isInteger(n) ? 0 : Math.max(digits, 2),
-      })
+      (Number.isInteger(n) && digits === 0
+        ? n.toLocaleString('en-GB')
+        : n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 export const num = (n: N) => (n === null || !Number.isFinite(n) ? 'N/A' : n.toLocaleString('en-GB'))
 export const pct = (n: N) => (n === null || !Number.isFinite(n) ? 'N/A' : Math.round(n) + '%')
-/** Signed change with a real minus sign, e.g. '+50%', '−20%', '−12 pp'. */
+/** Signed change as a whole number with a real minus sign, e.g. '+50%', '−1%', '−12 pp'. */
 export const signed = (n: N, unit = '%') => {
   if (n === null || !Number.isFinite(n)) return 'N/A'
-  const r = Math.round(n * 10) / 10
-  const v = Math.abs(r) >= 10 || Number.isInteger(r) ? Math.round(Math.abs(r)) : Math.abs(r)
-  return (r > 0 ? '+' : r < 0 ? '−' : '') + v + (unit === 'pp' ? ' pp' : unit)
+  const r = Math.round(n)
+  return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r) + (unit === 'pp' ? ' pp' : unit)
 }
 
 export function StatusIcon({ tone, size = 14 }: { tone: Tone; size?: number }) {
@@ -274,7 +273,7 @@ export function EvidenceChip({
   const body = (
     <>
       <span className="u-ev-label">{label}</span>
-      <span className={cx('u-ev-change', 'u-ink-' + tone)}>{change}</span>
+      <span className={cx('u-ev-change', 'u-ink-' + (change ? tone : 'warn'))}>{change || 'N/A'}</span>
     </>
   )
   return onClick ? (
@@ -570,9 +569,10 @@ export function ConfirmDialog({
 }
 
 /**
- * Toast: bottom-right on desktop, above the bottom nav on mobile. While a sheet is open it sits
- * just above the sheet footer, and on desktop beside the sheet, so it never covers the sheet's
- * header, status chip or footer actions.
+ * Toast: docked at the bottom-right corner on desktop and above the bottom nav on mobile. While a
+ * sheet is open it docks bottom-left on desktop (over the dimmed page) and just above the sheet
+ * footer on mobile, so it never covers the sheet's header, status chip or footer actions.
+ * It is aria-hidden: the polite live region carries the same text once for assistive tech.
  */
 export function Toast({ message }: { message: string }) {
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
@@ -585,7 +585,14 @@ export function Toast({ message }: { message: string }) {
       const foot = sheet.querySelector<HTMLElement>('.u-sheet-foot')
       const narrow = window.innerWidth - r.width < 320
       if (!narrow)
-        return setPos({ right: window.innerWidth - r.left + 16, bottom: 24, left: 'auto', top: 'auto' })
+        // Bottom-left corner of the viewport, over the dimmed page and clear of the sheet.
+        return setPos({
+          left: 16,
+          bottom: 16,
+          right: 'auto',
+          top: 'auto',
+          maxWidth: Math.min(420, r.left - 32),
+        })
       const top = foot ? foot.getBoundingClientRect().top : window.innerHeight
       setPos({ bottom: window.innerHeight - top + 12, right: 16, left: 16, top: 'auto' })
     }

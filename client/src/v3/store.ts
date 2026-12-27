@@ -88,8 +88,12 @@ async function openDriver(): Promise<Driver> {
           // The route still works from memory.
         }
       }
-      window.addEventListener('hashchange', carry)
-      window.addEventListener('popstate', carry)
+      try {
+        window.addEventListener('hashchange', carry)
+        window.addEventListener('popstate', carry)
+      } catch {
+        // Without events the state still travels with in-app navigation.
+      }
       return {
         kind: 'tab',
         read: async () => {

@@ -85,6 +85,7 @@ export function Tour3() {
   if (step !== 3) holdRef.current = null
   else if (!holdRef.current) holdRef.current = holdOf(model)
   const hold = holdRef.current
+  const asoFirst = step === 2 && model.lens === 'ASO' ? (model.decisions[0] ?? null) : null
   const countsPreset = hold?.whatIfs.find((w) => w.id.endsWith('counts')) ?? null
   const holdPreset = hold?.whatIfs.find((w) => w.id.endsWith('fixed')) ?? hold?.whatIfs[0] ?? null
 
@@ -159,7 +160,10 @@ export function Tour3() {
     title = "See another role's next step"
     body = lead ? (
       <>
-        <p>The view is now {lensName('ASO')}. The same decision gives each role its own next step.</p>
+        <p>
+          The view is now {lensName('ASO')}. The same decision gives each role its own next step, and the list
+          starts with the decisions this role leads.
+        </p>
         <div className="dr-tour-result" data-testid="tour-lens">
           <span>
             <b>{lensName('Sports')}:</b> {lead.actions.Sports}
@@ -168,6 +172,12 @@ export function Tour3() {
             <b>{lensName('ASO')}:</b> {lead.actions.ASO}
           </span>
         </div>
+        {asoFirst && (
+          <p className="dr-muted" data-testid="tour-lens-first">
+            First in this view: {asoFirst.title} ({asoFirst.scope.label}
+            {asoFirst.ownerRole === 'ASO' ? ', led by ASO' : ''}).
+          </p>
+        )}
       </>
     ) : (
       <p>There is no decision in this view.</p>

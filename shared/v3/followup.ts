@@ -21,9 +21,10 @@
 //    within the threshold but a quality decline on enough volume = worsened. Otherwise inconclusive.
 // 9. Confidence: blocked and inconclusive are low. Improved or worsened: high with a control and at least 100
 //    acquisitions on each side, medium with at least 100 acquisitions or a control, low otherwise.
-// 10. Limitations always say the data is synthetic; a before/after reading is not proof of cause.
+// 10. Limitations always say the data is synthetic; a before/after reading does not show the recorded step caused it.
 // A manual note or a reviewed state alone is never a measured improvement: only this function sets a verdict.
-import type { N } from '../schema'
+import { iso, readTime, scopeFor } from '../domain'
+import type { Case, N } from '../schema'
 import type { DecisionRecord, FollowUpReport, MeasuredOutcome, OutcomeNumbers, Verdict } from './types'
 
 export const THRESHOLDS = {
@@ -38,6 +39,9 @@ export const REPORT_DAY = '2027-01-15'
 export const FOLLOW_DAY = '2027-01-22'
 const SAMPLE_DAY = '2027-01-08'
 
+/** When a follow-up report is read on the demo timeline: the next day, 08:00 local to the scope's market. */
+export const followUpReadTime = (reportDate: string, scopeId: Case) =>
+  iso(readTime(reportDate, scopeFor(scopeId).market))
 const short = (day: string) =>
   String(Number(day.slice(8, 10))) +
   ' ' +
@@ -202,8 +206,10 @@ const pct = (x: number) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFi
 const pts = (x: number) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1) + ' points'
 
 const SYNTHETIC = 'Synthetic data and fixed rules; not a real campaign result.'
-const BEFORE_AFTER = 'Before and after comparison, not proof of cause; other changes may explain it.'
-const CONTROL = 'Compared with a comparable control cell; groups may still differ in ways not measured.'
+const BEFORE_AFTER =
+  'Before and after comparison only: it does not show that the recorded step caused the change.'
+const CONTROL =
+  'Compared with a comparable control cell; the cells may still differ, so it does not prove the recorded step caused the difference.'
 
 /** Classify a record against a later matured report using predefined measurements. Pure arithmetic. */
 export function measure(record: DecisionRecord, report: FollowUpReport): MeasuredOutcome {

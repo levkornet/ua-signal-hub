@@ -20,11 +20,86 @@ const shortDay = (day: string) => (day ? dayMonth.format(new Date(day)) : 'Choos
 
 function sourceValue(value: unknown) {
   if (value == null) return 'Unknown'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
   return text.replace(
     /(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}):\d{2}(?:\.\d+)?Z)?/g,
     (_, day: string, time?: string) =>
       shortDay(day) + ' ' + day.slice(0, 4) + (time ? ', ' + time + ' UTC' : ''),
+  )
+}
+
+const fieldNames: Record<string, string> = {
+  canonical_count: 'Verified count (outcome report)',
+  aligned_count: 'Matched count (reconciliation feed)',
+  mapping: 'Event mapping',
+  qa: 'Feed QA',
+  mature: 'Cohort mature',
+  id: 'Row ID',
+  source_id: 'Source ID',
+  scenario_id: 'Scenario ID',
+  hours: 'Source age (hours)',
+  window_days: 'Attribution window (days)',
+}
+const internalFields = new Set([
+  'seed',
+  'adapter',
+  'theme_key',
+  'provenance',
+  'data_kind',
+  'scenario_id',
+  'source_version',
+  'lineage',
+  'feed',
+  'id',
+  'source_id',
+])
+const keyFields = ['canonical_count', 'aligned_count', 'mapping', 'qa', 'mature', 'coverage_state']
+
+function RowFields({ row }: { row: Record<string, unknown> }) {
+  const { copy } = useV3()
+  const [copied, setCopied] = useState<boolean | null>(null)
+  const fields = Object.keys(row)
+  const main = [
+    ...keyFields.filter((name) => name in row),
+    ...fields.filter((name) => !internalFields.has(name) && !keyFields.includes(name)),
+  ]
+  const internal = fields.filter((name) => internalFields.has(name))
+  const list = (names: string[]) => (
+    <dl>
+      {names.map((name) => (
+        <div key={name}>
+          <dt>{fieldNames[name] ?? name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ')}</dt>
+          <dd>
+            {name === 'id' ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => setCopied(await copy(String(row[name]), 'Row ID'))}
+                >
+                  Copy row ID
+                </Button>
+                <span role="status">{copied === null ? '' : copied ? 'Copied.' : 'Copy blocked.'}</span>
+              </>
+            ) : (
+              sourceValue(row[name])
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+  return (
+    <>
+      {list(main)}
+      {internal.length > 0 && (
+        <details>
+          <summary>All fields</summary>
+          {list(internal)}
+        </details>
+      )}
+    </>
   )
 }
 
@@ -58,7 +133,7 @@ function NextStep({ decision: d }: DecisionProps) {
 }
 
 function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem }) {
-  const { settings, copy } = useV3()
+  const { settings } = useV3()
   const series = item.metric ? trendFor(settings, decision.scope.id, item.metric) : []
   const [daily, setDaily] = useState(false)
   const points = daily ? series : series.filter((point) => point.matched)
@@ -67,9 +142,11 @@ function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem 
   const unit = item.value + item.baseline
   return (
     <div className="dp-source-details">
-      <p>
-        <strong>{item.owner}</strong> · {item.note}
-      </p>
+      {item.stance !== 'unknown' && (
+        <p>
+          <strong>{item.owner}</strong> · {item.note}
+        </p>
+      )}
       <div className="dp-heading">
         <h4>Trend{series.length > 0 && (daily ? ' · daily' : ' · matched weekdays')}</h4>
         {series.length > points.length || daily ? (
@@ -102,29 +179,14 @@ function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem 
       ) : (
         <p>No trend available for this source.</p>
       )}
-      <h4>Source rows{rows.length > 0 && ' (' + rows.length + ')'}</h4>
+      <h4>Source rows (synthetic)</h4>
       {rows.length ? (
         rows.map((row, i) => (
           <details key={i} open={rows.length === 1}>
             <summary>
               Row {i + 1} · {sourceValue(row.source_id ?? item.label)}
             </summary>
-            <dl>
-              {Object.entries(row).map(([name, value]) => (
-                <div key={name}>
-                  <dt>{name}</dt>
-                  <dd>
-                    {name === 'id' ? (
-                      <Button size="sm" variant="ghost" onClick={() => void copy(String(value), 'Row ID')}>
-                        Copy row ID
-                      </Button>
-                    ) : (
-                      sourceValue(value)
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <RowFields row={row} />
           </details>
         ))
       ) : (
@@ -149,14 +211,15 @@ function Source({ decision, item }: DecisionProps & { item: EvidenceItem }) {
         onClick={() => setExpanded(!expanded)}
       >
         <span className="dp-label">{item.label}</span>
-        <span className={standalone ? 'dp-reading dp-standalone' : 'dp-reading'}>
+        <span className={standalone || !item.change ? 'dp-reading dp-standalone' : 'dp-reading'}>
           {!standalone && item.baseline + ' → '}
           <strong>{item.value}</strong>
         </span>
-        {!standalone && <strong className="dp-change">{item.change}</strong>}
+        {!standalone && item.change && <strong className="dp-change">{item.change}</strong>}
         <span className={'dp-stance dp-' + item.stance}>{item.stance}</span>
         <ChevronDown aria-hidden size={15} />
       </button>
+      {item.stance === 'unknown' && <p className="dp-unknown-note">{item.note}</p>}
       <div id={id} hidden={!expanded}>
         {expanded && <SourceDetails decision={decision} item={item} />}
       </div>
@@ -202,21 +265,28 @@ function Evidence({ decision: d }: DecisionProps) {
 }
 
 function Checks({ decision: d }: DecisionProps) {
+  const checks = [...d.checks].sort((a, b) => Number(b.kind === 'lead') - Number(a.kind === 'lead'))
+  const commonOwner =
+    d.dependencies.length > 2 && d.dependencies.every((dep) => dep.owner === d.dependencies[0].owner)
+      ? d.dependencies[0].owner
+      : null
   return (
     <section data-testid="panel-checks">
       <h3>What must be verified</h3>
-      {d.checks.map(({ owner, kind, text }) => (
-        <p key={text} className="dp-check">
+      {checks.map(({ owner, kind, text }) => (
+        <p key={owner + text} className="dp-check">
           <span>
             <strong>{owner}</strong> · {kind}
           </span>
           <span>{text}</span>
         </p>
       ))}
-      <div className="dp-dependencies">
+      <div className={commonOwner ? 'dp-dependencies dp-same-owner' : 'dp-dependencies'}>
+        {commonOwner && <strong>{commonOwner} checks</strong>}
         {d.dependencies.map(({ label, state, owner }) => (
           <span key={label}>
-            <strong className={'dp-' + state}>{state}</strong> · {label} ({owner})
+            <strong className={'dp-' + state}>{state}</strong> · {label}
+            {!commonOwner && ' (' + owner + ')'}
           </span>
         ))}
       </div>
@@ -307,13 +377,18 @@ function MoreEvidence({ decision: d }: DecisionProps) {
 }
 
 function Actions({ decision: d }: DecisionProps) {
-  const { save, copy, recordFor, storage, announce } = useV3()
+  const { model, save, copy, recordFor, storage, announce } = useV3()
   const record = recordFor(d.id)
   const closed = record?.state === 'reviewed' || record?.state === 'dismissed'
   const [editing, setEditing] = useState(false)
   const [preview, setPreview] = useState(false)
+  const [copied, setCopied] = useState<boolean | null>(null)
+  const previewBox = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [patch, setPatch] = useState<SavePatch>({})
+  const ownerRole = patch.ownerRole ?? record?.ownerRole ?? (model.lens === 'All' ? d.ownerRole : model.lens)
+  const nextStep =
+    patch.nextStep ?? (record?.ownerRole === ownerRole ? record.nextStep : d.actions[ownerRole])
   const editId = useId()
   const handoffId = useId()
   const error = closed
@@ -327,8 +402,7 @@ function Actions({ decision: d }: DecisionProps) {
     if (busy || error) return
     setBusy(true)
     try {
-      if (Object.keys(patch).length) await save(d, patch)
-      else await save(d)
+      await save(d, { ...patch, ownerRole, nextStep })
       setPatch({})
       setEditing(false)
     } catch (e) {
@@ -354,8 +428,7 @@ function Actions({ decision: d }: DecisionProps) {
       <div className="dp-meta">
         <span>
           {record && <strong>{record.state} · </strong>}
-          {patch.ownerRole ?? record?.ownerRole ?? d.ownerRole} · Due{' '}
-          {shortDay(patch.due ?? record?.due ?? d.deadline.date)}
+          {ownerRole} · Due {shortDay(patch.due ?? record?.due ?? d.deadline.date)}
         </span>
         <Button
           variant="ghost"
@@ -378,7 +451,8 @@ function Actions({ decision: d }: DecisionProps) {
             <label>
               Owner
               <select
-                value={patch.ownerRole ?? record?.ownerRole ?? d.ownerRole}
+                aria-label="Owner"
+                value={ownerRole}
                 onChange={(e) => setPatch({ ...patch, ownerRole: e.target.value as SavePatch['ownerRole'] })}
               >
                 {lensOptions
@@ -407,7 +481,7 @@ function Actions({ decision: d }: DecisionProps) {
                 required
                 maxLength={LIMITS.nextStep}
                 rows={2}
-                value={patch.nextStep ?? record?.nextStep ?? d.myNextAction}
+                value={nextStep}
                 onChange={(e) => setPatch({ ...patch, nextStep: e.target.value })}
               />
             </label>
@@ -425,10 +499,23 @@ function Actions({ decision: d }: DecisionProps) {
       </div>
       <div id={handoffId} hidden={!preview}>
         {preview && (
-          <div className="dp-preview" role="region" aria-label="Handoff preview">
-            <h4>Handoff preview</h4>
+          <div className="dp-preview" ref={previewBox} role="region" aria-label="Handoff preview">
+            <h4 tabIndex={-1} ref={(heading) => heading?.focus({ preventScroll: true })}>
+              Handoff preview
+            </h4>
+            {copied !== null && (
+              <p role="status" className={copied ? 'dp-met' : 'dp-blocked-copy'}>
+                {copied ? 'Handoff copied.' : 'Copy is blocked in this browser. Select the text below.'}
+              </p>
+            )}
             <p data-testid="handoff-preview">{d.handoff}</p>
-            <Button autoFocus type="button" onClick={() => void copy(d.handoff, 'Handoff')}>
+            <Button
+              type="button"
+              onClick={async () => {
+                setCopied(await copy(d.handoff, 'Handoff'))
+                if (previewBox.current) previewBox.current.scrollTop = 0
+              }}
+            >
               <Copy size={14} aria-hidden /> Copy text
             </Button>
           </div>
@@ -455,6 +542,7 @@ function Actions({ decision: d }: DecisionProps) {
           aria-controls={handoffId}
           aria-expanded={preview}
           onClick={() => {
+            setCopied(null)
             setPreview(!preview)
             setEditing(false)
           }}
@@ -526,6 +614,7 @@ function Panel({ id }: { id: string }) {
           <div className="dp-banner" role="status" data-testid="whatif-banner">
             <div>
               What-if applied: inputs changed, same rules recomputed
+              <p>This changes the brief until you reset it.</p>
               {applied && <Comparison before={applied} after={d} />}
             </div>
             <Button

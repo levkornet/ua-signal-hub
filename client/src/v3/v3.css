@@ -554,11 +554,10 @@ body:has(.v3) {
 /* Toast */
 .u-toast {
   position: fixed;
-  left: 50%;
+  right: 24px;
   bottom: 24px;
   z-index: 80;
-  transform: translateX(-50%);
-  max-width: min(520px, calc(100vw - 32px));
+  max-width: min(420px, calc(100vw - 32px));
   padding: 10px 16px;
   border-radius: var(--v3-radius-sm);
   background: var(--v3-ink);
@@ -570,7 +569,10 @@ body:has(.v3) {
 }
 @media (max-width: 720px) {
   .u-toast {
-    bottom: 76px;
+    left: 16px;
+    right: 16px;
+    bottom: 70px;
+    max-width: none;
   }
   .v3 .u-btn {
     min-height: 44px;
@@ -1177,11 +1179,6 @@ body:has(.v3) {
     margin: 0 0 10px;
   }
 }
-/* While a sheet is open the toast moves to the top so it never covers the sheet's footer actions. */
-body:has(.u-sheet-root) .u-toast {
-  top: 16px;
-  bottom: auto;
-}
 /* The navy column runs the full page height even when content is taller than the viewport. */
 .v3-app {
   position: relative;
@@ -1257,4 +1254,39 @@ body:has(.u-sheet-root) .u-toast {
   .v3-filters {
     flex-wrap: nowrap;
   }
+}
+/* Short tile references on mobile, full ones on desktop. */
+.br-show-sm,
+.br-row-chip-sm {
+  display: none;
+}
+.br-within {
+  display: block;
+  margin-top: 2px;
+  color: var(--v3-muted);
+}
+.u-kpi-na .u-kpi-value.u-ink-warn {
+  color: var(--v3-warn);
+}
+@media (max-width: 720px) {
+  .br-show-sm {
+    display: inline;
+  }
+  .br-tiles .u-kpi-foot {
+    display: flex;
+    min-height: 0;
+  }
+  .br-tiles .u-kpi-graphic,
+  .br-within {
+    display: none;
+  }
+  .br-row-chip-sm {
+    display: inline-flex;
+    align-self: flex-start;
+    margin-bottom: 4px;
+  }
+}
+.br-top-scope {
+  margin-left: auto;
+  text-align: right;
 }

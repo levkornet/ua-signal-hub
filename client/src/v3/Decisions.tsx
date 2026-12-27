@@ -17,12 +17,14 @@ import {
 } from 'lucide-react'
 import type { Role } from '@shared/schema'
 import {
+  auditTimeLabel,
   canMove,
   evidenceChanged,
   reportsFor,
   type DecisionRecord,
   type FollowUpReport,
   type MeasuredOutcome,
+  type RecordState,
   type Tone,
   type Verdict,
 } from '@shared/v3'
@@ -37,6 +39,13 @@ const ROLE_LABELS: Record<Role, string> = {
   PPC: 'PPC',
   ASO: 'ASO',
   Measurement: 'Measurement',
+}
+
+const STATE_META: Record<RecordState, { label: string; tone: Tone }> = {
+  draft: { label: 'Local draft', tone: 'warn' },
+  open: { label: 'Open', tone: 'neutral' },
+  reviewed: { label: 'Reviewed', tone: 'neutral' },
+  dismissed: { label: 'Dismissed', tone: 'neutral' },
 }
 
 const VERDICT_META: Record<Verdict, { label: string; tone: Tone }> = {
@@ -69,14 +78,6 @@ function fmtDay(iso: string): string {
   return `${day} ${month}`
 }
 
-function fmtTimestamp(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso)
-  if (!m) return fmtDay(iso)
-  const day = Number(m[3])
-  const month = MONTHS[Number(m[2]) - 1] ?? m[2]
-  return `${day} ${month}, ${m[4]}:${m[5]}`
-}
-
 function readDateIso(reportDate: string, firstAsOf?: string): string {
   if (firstAsOf && /^\d{4}-\d{2}-\d{2}/.test(firstAsOf)) {
     return firstAsOf.slice(0, 10)
@@ -91,17 +92,6 @@ function isOverdue(record: DecisionRecord, readDate: string): boolean {
   if (record.state !== 'draft' && record.state !== 'open') return false
   if (!/^\d{4}-\d{2}-\d{2}$/.test(record.due) || !/^\d{4}-\d{2}-\d{2}$/.test(readDate)) return false
   return record.due < readDate
-}
-
-function statusOf(record: DecisionRecord): { label: string; tone: Tone; kind: string } {
-  if (record.state === 'dismissed') return { label: 'Dismissed', tone: 'neutral', kind: 'dismissed' }
-  if (record.outcome) {
-    const v = VERDICT_META[record.outcome.verdict]
-    return { label: v.label, tone: v.tone, kind: record.outcome.verdict }
-  }
-  if (record.state === 'draft') return { label: 'Local draft', tone: 'warn', kind: 'draft' }
-  if (record.state === 'open') return { label: 'Open', tone: 'neutral', kind: 'open' }
-  return { label: 'Not measured', tone: 'neutral', kind: 'unmeasured' }
 }
 
 function RecordStatusIcon({ kind }: { kind: string }) {
@@ -121,8 +111,8 @@ function RecordStatusIcon({ kind }: { kind: string }) {
       return <FileText {...props} />
     case 'open':
       return <Clock {...props} />
-    case 'unmeasured':
-      return <HelpCircle {...props} />
+    case 'reviewed':
+      return <CheckCircle2 {...props} />
     default:
       return <Clock {...props} />
   }
@@ -135,10 +125,11 @@ function loadLabel(report: FollowUpReport): string {
 }
 
 function buildSummary(record: DecisionRecord): string {
-  const status = statusOf(record).label
+  const stateLabel = STATE_META[record.state].label
+  const verdictLabel = record.outcome ? ` · ${VERDICT_META[record.outcome.verdict].label}` : ''
   const lines = [
     `${record.title} (${record.scopeLabel})`,
-    `Status: ${status}. Owner: ${ROLE_LABELS[record.ownerRole]}. Due: ${fmtDay(record.due)}.`,
+    `Status: ${stateLabel}${verdictLabel}. Owner: ${ROLE_LABELS[record.ownerRole]}. Due: ${fmtDay(record.due)}.`,
     `Next step: ${record.nextStep}`,
   ]
   if (record.note.trim()) lines.push(`Note: ${record.note.trim()}`)
@@ -152,6 +143,7 @@ function buildSummary(record: DecisionRecord): string {
         `quality ${pct(o.before.quality)} -> ${pct(o.after.quality)}. ` +
         `Source: ${o.reportLabel} (${fmtDay(o.reportDate)}), ${CONFIDENCE_LABELS[o.confidence].toLowerCase()}.`,
     )
+    lines.push('Compares two reports. It does not show the step was carried out or caused the change.')
   } else {
     lines.push('Outcome: Not measured yet.')
   }
@@ -159,7 +151,7 @@ function buildSummary(record: DecisionRecord): string {
   return lines.join('\n')
 }
 
-function learningSummary(records: DecisionRecord[]): string {
+function measuredSummary(records: DecisionRecord[]): string {
   const counts: Record<Verdict, number> = {
     improved: 0,
     worsened: 0,
@@ -173,16 +165,16 @@ function learningSummary(records: DecisionRecord[]): string {
       total += 1
     }
   }
-  if (total === 0) return 'Learning: no measured results yet.'
+  if (total === 0) return 'Measured so far: none yet.'
   const parts: string[] = []
   if (counts.improved > 0) parts.push(`${counts.improved} improved`)
   if (counts.worsened > 0) parts.push(`${counts.worsened} worsened`)
   if (counts.inconclusive > 0) parts.push(`${counts.inconclusive} inconclusive`)
   if (counts.blocked > 0) parts.push(`${counts.blocked} blocked`)
-  return `Learning: ${parts.join(' · ')}`
+  return `Measured so far: ${parts.join(' · ')}`
 }
 
-function OutcomeBlock({ outcome }: { outcome: MeasuredOutcome }) {
+function OutcomeBlock({ outcome, successCriterion }: { outcome: MeasuredOutcome; successCriterion: string }) {
   const v = VERDICT_META[outcome.verdict]
   const showControl = outcome.comparison === 'comparable_control' && outcome.control !== null
   const rows: { label: string; before: string; after: string; control: string }[] = [
@@ -226,6 +218,10 @@ function OutcomeBlock({ outcome }: { outcome: MeasuredOutcome }) {
         <p className="dc-outcome-reason">{outcome.reason}</p>
       </div>
 
+      <p className="dc-comparison-limit">
+        Compares two reports. It does not show the step was carried out or caused the change.
+      </p>
+
       <div className="dc-table-wrap">
         <table className="dc-table">
           <thead>
@@ -251,14 +247,18 @@ function OutcomeBlock({ outcome }: { outcome: MeasuredOutcome }) {
 
       <dl className="dc-facts">
         <div>
-          <dt>Volume</dt>
-          <dd>{num(outcome.volume)} mature verified acquisitions</dd>
-        </div>
-        <div>
           <dt>Materiality threshold</dt>
           <dd>
             {outcome.materiality.threshold} ({outcome.materiality.met ? 'Met' : 'Not met'})
           </dd>
+        </div>
+        <div>
+          <dt>Saved success criterion</dt>
+          <dd>{successCriterion}</dd>
+        </div>
+        <div>
+          <dt>Volume</dt>
+          <dd>{num(outcome.volume)} mature verified acquisitions</dd>
         </div>
         <div>
           <dt>Quality</dt>
@@ -277,7 +277,7 @@ function OutcomeBlock({ outcome }: { outcome: MeasuredOutcome }) {
             · {basisLabel}, {comparisonLabel}
           </dd>
         </div>
-        <div>
+        <div className="dc-fact-wide">
           <dt>Formula</dt>
           <dd className="dc-formula">{outcome.formula}</dd>
         </div>
@@ -324,13 +324,20 @@ function RecordCard({
   onOpenDecision,
   onCopySummary,
 }: RecordCardProps) {
-  const status = statusOf(record)
+  const stateMeta = STATE_META[record.state]
+  const verdictMeta = record.outcome ? VERDICT_META[record.outcome.verdict] : null
   const overdue = isOverdue(record, readDate)
   const hasFollowUp = availableReports.length > 0
   const allowOpen = canMove(record.state, 'open')
   const allowReviewed = canMove(record.state, 'reviewed')
   const allowDismissed = canMove(record.state, 'dismissed')
   const allowReopen = canMove(record.state, 'reopen')
+
+  // One primary action per card: after a verdict, 'Mark reviewed' is primary;
+  // if a follow-up is ready to load on an Open record with no verdict yet, the load button is primary;
+  // for a draft, 'Mark as open' is primary.
+  const reviewedPrimary = allowReviewed && (Boolean(record.outcome) || !hasFollowUp)
+  const openPrimary = allowOpen
 
   return (
     <Card
@@ -366,9 +373,14 @@ function RecordCard({
         </span>
 
         <span className="dc-row-status">
-          <Chip tone={status.tone} icon={<RecordStatusIcon kind={status.kind} />}>
-            {status.label}
+          <Chip tone={stateMeta.tone} icon={<RecordStatusIcon kind={record.state} />}>
+            {stateMeta.label}
           </Chip>
+          {verdictMeta && record.outcome && (
+            <Chip tone={verdictMeta.tone} icon={<RecordStatusIcon kind={record.outcome.verdict} />}>
+              {verdictMeta.label}
+            </Chip>
+          )}
         </span>
       </button>
 
@@ -377,7 +389,7 @@ function RecordCard({
           {availableReports.map((rep) => (
             <Button
               key={rep.id}
-              variant="primary"
+              variant={record.outcome ? 'secondary' : 'primary'}
               size="sm"
               icon={<Sparkles size={14} aria-hidden="true" />}
               data-testid="load-followup"
@@ -432,7 +444,9 @@ function RecordCard({
           <div className="dc-section">
             <h3 className="dc-section-title">Measured follow-up</h3>
             {record.outcome ? (
-              <OutcomeBlock outcome={record.outcome} />
+              <OutcomeBlock outcome={record.outcome} successCriterion={record.successCriterion} />
+            ) : record.state === 'draft' ? (
+              <p className="dc-unmeasured">Mark as open to compare it with a later follow-up report.</p>
             ) : (
               <p className="dc-unmeasured">
                 Not measured yet. A manual note alone is not a measured improvement.
@@ -444,7 +458,7 @@ function RecordCard({
                 {availableReports.map((rep) => (
                   <Button
                     key={rep.id}
-                    variant="primary"
+                    variant={record.outcome ? 'secondary' : 'primary'}
                     size="sm"
                     icon={<Sparkles size={14} aria-hidden="true" />}
                     data-testid="load-followup"
@@ -460,24 +474,45 @@ function RecordCard({
           {record.history.length > 0 && (
             <div className="dc-section">
               <h3 className="dc-section-title">Audit trail</h3>
-              <ol className="dc-history">
-                {record.history.map((entry) => (
-                  <li key={entry.id} className="dc-history-item">
-                    <span className="dc-history-event">{entry.event}</span>
-                    <span className="dc-history-meta">
-                      {fmtTimestamp(entry.at)} · {ROLE_LABELS[entry.actor]}
-                    </span>
-                    {entry.note.trim().length > 0 && <span className="dc-history-note">{entry.note}</span>}
-                  </li>
-                ))}
-              </ol>
+              <div className="dc-table-wrap">
+                <table className="dc-history-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Event</th>
+                      <th scope="col">Demo time</th>
+                      <th scope="col">Actor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {record.history.map((entry) => {
+                      const timeText = auditTimeLabel(record, entry)
+                      const demoTime =
+                        entry.event === 'Outcome measured' && record.outcome
+                          ? `${fmtDay(record.outcome.reportDate)} report · ${timeText}`
+                          : timeText
+                      return (
+                        <tr key={entry.id}>
+                          <td>
+                            <span className="dc-history-event">{entry.event}</span>
+                            {entry.note.trim().length > 0 && (
+                              <span className="dc-history-note">{entry.note}</span>
+                            )}
+                          </td>
+                          <td className="dc-history-time">{demoTime}</td>
+                          <td className="dc-history-actor">{ROLE_LABELS[entry.actor]}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           <div className="dc-actions">
             {allowOpen && (
               <Button
-                variant={hasFollowUp ? 'secondary' : 'primary'}
+                variant={openPrimary ? 'primary' : 'secondary'}
                 size="sm"
                 onClick={() => onTransition('open')}
               >
@@ -486,7 +521,7 @@ function RecordCard({
             )}
             {allowReviewed && (
               <Button
-                variant={!hasFollowUp ? 'primary' : 'secondary'}
+                variant={reviewedPrimary ? 'primary' : 'secondary'}
                 size="sm"
                 onClick={() => onTransition('reviewed')}
               >
@@ -552,14 +587,13 @@ export function Decisions() {
     setExpanded((prev) => ({ ...prev, [recordId]: true }))
   }
 
+  const pageScope =
+    'Saved in this browser only; nobody is notified. All scopes, not filtered by the brief filters.'
+
   if (records.length === 0) {
     return (
       <div className="dc-page">
-        <PageHeader
-          title="Decisions"
-          scope="Saved in this browser only; nobody is notified."
-          filters={false}
-        />
+        <PageHeader title="Decisions" scope={pageScope} filters={false} />
         <Empty
           title="No decisions saved yet"
           icon={<FileText size={22} aria-hidden="true" className="dc-empty-icon" />}
@@ -582,11 +616,11 @@ export function Decisions() {
 
   const renderRecord = (record: DecisionRecord) => {
     const available =
-      record.state === 'dismissed'
-        ? []
-        : reportsFor(record).filter(
+      record.state === 'open'
+        ? reportsFor(record).filter(
             (rep) => !followUps.includes(rep.id) && record.outcome?.reportId !== rep.id,
           )
+        : []
     const live = currentDecisions.get(record.id)
     return (
       <RecordCard
@@ -608,7 +642,11 @@ export function Decisions() {
 
   return (
     <div className="dc-page">
-      <PageHeader title="Decisions" scope="Saved in this browser only; nobody is notified." filters={false} />
+      <PageHeader title="Decisions" scope={pageScope} filters={false} />
+
+      <p className="dc-learning" data-testid="measured-summary">
+        {measuredSummary(records)}
+      </p>
 
       <section className="dc-group" data-testid="group-open" aria-labelledby="dc-open-heading">
         <div className="dc-group-head">
@@ -631,7 +669,6 @@ export function Decisions() {
           </h2>
           <span className="dc-group-count">{reviewedRecords.length}</span>
         </div>
-        <p className="dc-learning">{learningSummary(records)}</p>
         {reviewedRecords.length > 0 ? (
           <div className="dc-list">{reviewedRecords.map(renderRecord)}</div>
         ) : (

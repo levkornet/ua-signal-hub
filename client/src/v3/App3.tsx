@@ -5,7 +5,9 @@ import {
   buildBrief,
   followUpReports,
   initial3,
+  lensOptions,
   measure,
+  recordReadTime,
   saveRecord,
   transition as transitionRecord,
   type BusinessDecision,
@@ -62,21 +64,24 @@ export function App3({ store }: { store: Store3 }) {
     })
   }, [settings, records, followUps, store])
 
-  const toastTimer = useRef<number | undefined>(undefined)
+  // Every toast clears itself after 4 seconds and on any route change.
+  const [toastId, setToastId] = useState(0)
   const announce = useCallback((m: string) => {
     setMessage('')
     window.setTimeout(() => setMessage(m), 30)
     setToast(m)
-    window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(''), 4000)
+    setToastId((n) => n + 1)
   }, [])
   useEffect(() => {
     if (!toast) return
-    toastTimer.current = window.setTimeout(() => setToast(''), 4000)
-    return () => window.clearTimeout(toastTimer.current)
-    // only on first mount for the corrupt-store message
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    const t = window.setTimeout(() => setToast(''), 4000)
+    return () => window.clearTimeout(t)
+  }, [toast, toastId])
+  const firstPath = useRef(path)
+  useEffect(() => {
+    if (path !== firstPath.current) setToast('')
+    firstPath.current = ''
+  }, [path])
 
   announceRef.current = announce
 
@@ -85,6 +90,13 @@ export function App3({ store }: { store: Store3 }) {
     asOf: readIso(model.reportDate, settings.clock),
     lens: model.lens,
   })
+
+  // Read time for an existing record: the live decision's market-local read, else the engine's for that record.
+  const recordCtx = (recordId: string) => {
+    const r = records.find((x) => x.id === recordId)
+    const live = model.decisions.find((d) => d.id === recordId)
+    return { ...ctx(), asOf: live?.asOf || (r ? recordReadTime(r, settings.clock) : ctx().asOf) }
+  }
 
   const safe = <T,>(fn: () => T): T | null => {
     try {
@@ -98,10 +110,13 @@ export function App3({ store }: { store: Store3 }) {
   const patchFilters = (f: Partial<Settings['filters']>) =>
     setSettings((s) => ({ ...s, filters: { ...s.filters, ...f } }))
 
-  async function copy(text: string, what: string) {
+  // Returns true when the text reached the clipboard. The decision panel shows its own line,
+  // so while it is open there is no toast; elsewhere success is confirmed with a toast.
+  async function copy(text: string, what: string): Promise<boolean> {
+    let ok = false
     try {
       await navigator.clipboard.writeText(text)
-      announce(what + ' copied. Nothing was sent.')
+      ok = true
     } catch {
       try {
         const area = document.createElement('textarea')
@@ -111,14 +126,20 @@ export function App3({ store }: { store: Store3 }) {
         area.style.opacity = '0'
         document.body.appendChild(area)
         area.select()
-        const ok = document.execCommand('copy')
+        ok = document.execCommand('copy')
         area.remove()
-        if (!ok) throw Error('blocked')
-        announce(what + ' copied. Nothing was sent.')
       } catch {
-        announce('Clipboard is not available here. Select the preview text to copy it.')
+        ok = false
       }
     }
+    if (openId === null) {
+      announce(
+        ok
+          ? what + ' copied. Nothing was sent.'
+          : 'Clipboard is not available here. Select the text to copy it.',
+      )
+    }
+    return ok
   }
 
   const value: V3 = {
@@ -138,17 +159,32 @@ export function App3({ store }: { store: Store3 }) {
     clearFilters: () => {
       setSettings((s) => ({ ...s, filters: { ...s.filters, market: 'All', product: 'All', role: 'All' } }))
     },
-    // Regression scenarios cover single cases in any market, so they open on the whole-team view.
-    setScenario: (mode: Mode) =>
-      setSettings((s) => ({
-        ...s,
+    // Other scenarios cover single cases in any market: market and product go to All and the role stays.
+    // Only when that scenario has nothing for the role does the view switch to the whole team.
+    setScenario: (mode: Mode) => {
+      if (mode === 'brief' || mode === 'brief_baseline') {
+        setSettings((s) => ({ ...s, mode, tweaks: {} }))
+        return
+      }
+      const next: Settings = {
+        ...settings,
         mode,
         tweaks: {},
-        filters:
-          mode === 'brief' || mode === 'brief_baseline'
-            ? s.filters
-            : { ...s.filters, market: 'All', product: 'All', role: 'All' },
-      })),
+        filters: { ...settings.filters, market: 'All', product: 'All' },
+      }
+      const role = next.filters.role
+      const empty = role !== 'All' && buildBrief(next).scopes.length === 0
+      if (empty) next.filters = { ...next.filters, role: 'All' }
+      setSettings(next)
+      if (empty) {
+        const name = lensOptions.find((l) => l.value === role)?.short ?? role
+        // After the caller's own confirmation, so this explanation is the one that stays.
+        window.setTimeout(
+          () => announce('This scenario has nothing for ' + name + ', so the whole team is shown.'),
+          0,
+        )
+      }
+    },
     setClock: (clock: number) => setSettings((s) => ({ ...s, clock })),
     whatIf: (id: Case, knobs: Knobs | null, clock?: number) =>
       setSettings((s) => {
@@ -176,7 +212,7 @@ export function App3({ store }: { store: Store3 }) {
     },
     transition: async (recordId: string, to: RecordState | 'reopen', note?: string) => {
       if (tour !== null) return announce('The guided replay saves nothing.')
-      const next = safe(() => transitionRecord(records, recordId, to, ctx(), note))
+      const next = safe(() => transitionRecord(records, recordId, to, recordCtx(recordId), note))
       if (!next) return
       setRecords(next)
       announce(to === 'reopen' ? 'Decision reopened.' : 'Decision marked ' + to + '.')
@@ -188,7 +224,7 @@ export function App3({ store }: { store: Store3 }) {
       if (!target) return announce('Save the matching decision first, then load its follow-up.')
       try {
         const outcome = measure(target, report)
-        setRecords(attachOutcome(records, target.id, outcome, ctx()))
+        setRecords(attachOutcome(records, target.id, outcome, recordCtx(target.id)))
         setFollowUps((f) => (f.includes(reportId) ? f : [...f, reportId]))
         announce('Follow-up measured: ' + outcome.verdict + '.')
       } catch (e) {

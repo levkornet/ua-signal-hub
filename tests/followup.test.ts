@@ -93,7 +93,7 @@ test('F02 · ES1 improved: €4,600 ÷ 100 = €46 vs €60, −23.3%, quality h
   a.ok(o.materiality.met)
   a.equal(o.comparison, 'previous_state')
   a.equal(o.confidence, 'medium')
-  a.ok(o.limitations.some((l) => /not proof of cause/.test(l)))
+  a.ok(o.limitations.some((l) => /does not show that the recorded step caused/.test(l)))
   a.match(o.formula, /€4,600\.00 ÷ 100 mature verified = €46\.00; at save €60\.00; change −23\.3%/)
   // Changed inputs change the verdict: same cost fall on 49 acquisitions is too small.
   const small = { ...live('ES1'), spend: 2254, verified: 49, matched: 49, qualityEligible: 49 }
@@ -210,7 +210,8 @@ test('F08 · ES2 test result against a comparable control', () => {
   a.equal(o.qualityState, 'held')
   a.equal(o.confidence, 'medium', 'control, but under 100 per side')
   a.ok(o.limitations.some((l) => /control cell/.test(l)))
-  a.ok(!o.limitations.some((l) => /not proof of cause/.test(l)))
+  a.ok(!o.limitations.some((l) => /Before and after/.test(l)))
+  a.ok(o.limitations.some((l) => /does not prove the recorded step caused/.test(l)))
   const rep = live('ES2')
   // The control decides, not the save state: a control as cheap as the test is inconclusive.
   a.equal(run('ES2', { ...rep, control: { ...rep.control!, spend: 2448 } }).verdict, 'inconclusive')

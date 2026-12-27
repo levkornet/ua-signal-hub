@@ -8,8 +8,10 @@
 // against changed evidence records the new version in its own audit entry.
 // Reviewed means a person looked at it. It never implies improvement: only a measured outcome can say that.
 import { z } from 'zod'
-import { cases, daySchema, roles, settingsSchema, type Role, type Settings } from '../schema'
-import { followUpReports, measure } from './followup'
+import { cases, daySchema, roles, settingsSchema, type Case, type Role, type Settings } from '../schema'
+import { iso as isoTime, localDateTime, readTime, scopeFor } from '../domain'
+import { scopeRef } from './business'
+import { followUpReadTime, followUpReports, measure } from './followup'
 import type {
   AuditEntry,
   BusinessDecision,
@@ -229,7 +231,9 @@ export function draftFrom(d: BusinessDecision, ctx: RecordContext): DecisionReco
   }
 }
 
-export class RecordError extends Error {}
+export class RecordError extends Error {
+  override name = 'RecordError'
+}
 const fail = (message: string): never => {
   throw new RecordError(message)
 }
@@ -249,7 +253,12 @@ const patchSchema = z
 function checkClock(prev: DecisionRecord | undefined, ctx: RecordContext) {
   if (!iso.safeParse(ctx.asOf).success) fail('The read time is not a valid date and time.')
   if (!ctx.snapshotId) fail('A snapshot is required.')
-  const last = prev?.history.at(-1)
+  // Outcome entries sit on the follow-up report's read time, and steps taken after reading a report inherit
+  // it. Only the user's own read times before any follow-up set the clock that an edit may not predate.
+  const firstOutcome = prev?.history.find((h) => h.event === 'Outcome measured')?.asOf
+  const last = prev?.history
+    .filter((h) => h.event !== 'Outcome measured' && (!firstOutcome || h.asOf < firstOutcome))
+    .at(-1)
   if (last && ctx.asOf < last.asOf)
     fail('This view predates a saved decision. Move to the latest read time to edit it.')
 }
@@ -259,11 +268,14 @@ function entry(
   note: string,
   ctx: RecordContext,
   evidenceVersion: string,
+  asOf?: string,
 ): AuditEntry {
+  // Demo timeline: the view's read time, or later when a follow-up report was already read.
+  const latest = r.history.reduce((m, h) => (h.asOf > m ? h.asOf : m), ctx.asOf)
   return {
     id: 'LOG:' + r.id + ':' + (r.history.length + 1),
     at: ctx.now ?? new Date().toISOString(),
-    asOf: ctx.asOf,
+    asOf: asOf ?? latest,
     event,
     actor: actorFor(ctx.lens, r.ownerRole),
     note,
@@ -365,7 +377,10 @@ export function transition(
   )
 }
 
-/** Store a measured outcome. The state does not change: a person still decides whether it is reviewed. */
+/**
+ * Store a measured outcome on an open or reviewed record. The state does not change: a person still decides
+ * whether it is reviewed. The audit entry sits on the follow-up report's read time.
+ */
 export function attachOutcome(
   records: DecisionRecord[],
   id: string,
@@ -375,6 +390,7 @@ export function attachOutcome(
   const prev = records.find((r) => r.id === id) ?? fail('Save the decision before measuring it.')
   checkClock(prev, ctx)
   if (prev.state === 'dismissed') fail('Reopen this record before measuring it.')
+  if (prev.state === 'draft') fail('Mark this decision as open before comparing it with a later report.')
   const o = measuredOutcomeSchema.safeParse(outcome)
   if (!o.success) fail('This outcome is not a valid measurement.')
   if (outcome.reportDate <= prev.reportDate) fail('A follow-up must come from a later report.')
@@ -386,6 +402,7 @@ export function attachOutcome(
     outcome.reportLabel + ': ' + outcome.verdict + '. ' + outcome.reason,
     ctx,
     latestEvidence(prev),
+    followUpReadTime(outcome.reportDate, prev.scopeId),
   )
   return put(
     records,
@@ -393,14 +410,23 @@ export function attachOutcome(
   )
 }
 
+// ---- Demo timeline helpers for the interface ----
+/** The read time to act on a record from: its report's next morning at the given clock, local to its market. */
+export const recordReadTime = (r: Pick<DecisionRecord, 'scopeId' | 'reportDate'>, clock = 8) =>
+  isoTime(readTime(r.reportDate, scopeFor(r.scopeId).market, clock))
+/** Demo-time label for an audit entry, local to the record's market, e.g. '16 Jan, 08:00 CET'. */
+export const auditTimeLabel = (r: Pick<DecisionRecord, 'scopeId'>, e: Pick<AuditEntry, 'asOf'>) =>
+  localDateTime(e.asOf, scopeFor(r.scopeId).market).replace(/ \d{4},/, ',')
+
 // ---- Seeded examples from an earlier report day ----
 export const SAMPLE_DAY = '2027-01-08'
+const label = (id: Case) => scopeRef(scopeFor(id)).label
 type Seed = Omit<DecisionRecord, 'history' | 'outcome' | 'state' | 'data_kind' | 'origin' | 'snapshotId'>
 const seeds: Seed[] = [
   {
     id: 'BD:DE2:' + SAMPLE_DAY,
     scopeId: 'DE2',
-    scopeLabel: 'Germany · Sports · App path',
+    scopeLabel: label('DE2'),
     reportDate: SAMPLE_DAY,
     title: 'Check why cost rose on the app path',
     label: 'Efficiency risk',
@@ -419,7 +445,7 @@ const seeds: Seed[] = [
   {
     id: 'BD:ES4:' + SAMPLE_DAY,
     scopeId: 'ES4',
-    scopeLabel: 'Spain · Gaming · App path',
+    scopeLabel: label('ES4'),
     reportDate: SAMPLE_DAY,
     title: 'Confirm the store page before the weekend',
     label: 'Watch',
@@ -438,7 +464,7 @@ const seeds: Seed[] = [
   {
     id: 'BD:UK3:' + SAMPLE_DAY,
     scopeId: 'UK3',
-    scopeLabel: 'UK · Gaming · Web path',
+    scopeLabel: label('UK3'),
     reportDate: SAMPLE_DAY,
     title: 'Collect more outcomes before judging cost',
     label: 'Watch',
@@ -483,43 +509,43 @@ function seedDecision(s: Seed): BusinessDecision {
 }
 /** Seeded examples from earlier reports, marked origin 'sample'. Never decisions on the report day. */
 export function sampleRecords(): DecisionRecord[] {
-  const read8 = '2027-01-09T07:00:00.000Z'
-  const read15 = '2027-01-16T07:00:00.000Z'
   const [g, c, h] = seeds
+  const read8 = (x: Seed) => recordReadTime(x)
+  const read15 = (x: Seed) => recordReadTime({ scopeId: x.scopeId, reportDate: '2027-01-15' })
   let rs: DecisionRecord[] = []
   // Germany Sports: saved, opened, measured against the 15 Jan follow-up, then reviewed.
-  rs = saveRecord(rs, seedDecision(g), {}, sampleCtx('Sports', read8, '2027-01-09T08:05:00.000Z'))
-  rs = transition(rs, g.id, 'open', sampleCtx('Sports', read8, '2027-01-09T08:06:00.000Z'))
+  rs = saveRecord(rs, seedDecision(g), {}, sampleCtx('Sports', read8(g), '2027-01-09T08:05:00.000Z'))
+  rs = transition(rs, g.id, 'open', sampleCtx('Sports', read8(g), '2027-01-09T08:06:00.000Z'))
   const draftG = rs.find((r) => r.id === g.id)!
   const report = followUpReports().find((f) => f.scopeId === 'DE2' && f.follows === SAMPLE_DAY)!
   rs = attachOutcome(
     rs,
     g.id,
     measure(draftG, report),
-    sampleCtx('Sports', read15, '2027-01-16T08:02:00.000Z'),
+    sampleCtx('Sports', read15(g), '2027-01-16T08:02:00.000Z'),
   )
   rs = transition(
     rs,
     g.id,
     'reviewed',
-    sampleCtx('Sports', read15, '2027-01-16T08:04:00.000Z'),
+    sampleCtx('Sports', read15(g), '2027-01-16T08:04:00.000Z'),
     'Cost back under target on mature volume.',
   )
   // Spain Gaming: saved and opened, not measured yet.
-  rs = saveRecord(rs, seedDecision(c), {}, sampleCtx('ASO', read8, '2027-01-09T08:12:00.000Z'))
-  rs = transition(rs, c.id, 'open', sampleCtx('ASO', read8, '2027-01-09T08:13:00.000Z'))
-  // UK Gaming web: dismissed as too small to read.
+  rs = saveRecord(rs, seedDecision(c), {}, sampleCtx('ASO', read8(c), '2027-01-09T08:12:00.000Z'))
+  rs = transition(rs, c.id, 'open', sampleCtx('ASO', read8(c), '2027-01-09T08:13:00.000Z'))
+  // UK Gaming new app page: dismissed as too small to read.
   rs = saveRecord(
     rs,
     seedDecision(h),
     { note: h.note },
-    sampleCtx('Measurement', read8, '2027-01-09T08:20:00.000Z'),
+    sampleCtx('Measurement', read8(h), '2027-01-09T08:20:00.000Z'),
   )
   rs = transition(
     rs,
     h.id,
     'dismissed',
-    sampleCtx('Measurement', read8, '2027-01-09T08:21:00.000Z'),
+    sampleCtx('Measurement', read8(h), '2027-01-09T08:21:00.000Z'),
     'Sample too small to act on.',
   )
   return rs.map((r) => ({ ...r, origin: 'sample' as const }))

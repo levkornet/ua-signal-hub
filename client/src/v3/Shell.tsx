@@ -6,7 +6,7 @@
 //   filter controls (e.g. Data & rules).
 import { markets, products, type Market, type Product } from '@shared/schema'
 import { lensOptions, type Lens, type Tone } from '@shared/v3'
-import { CheckSquare, ChevronDown, Database, LayoutGrid, Search, SlidersHorizontal, X } from 'lucide-react'
+import { CheckSquare, ChevronDown, Database, LayoutGrid, Search, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useV3 } from './ctx'
 import { Chip, Select } from './ui'
@@ -176,8 +176,7 @@ export function PageHeader({
               />
               {filtered ? (
                 <button type="button" className="v3-clear" data-testid="clear-filters" onClick={clearFilters}>
-                  <X size={14} aria-hidden />
-                  <span>Whole team</span>
+                  <span>Show whole team</span>
                 </button>
               ) : null}
             </div>

@@ -13,6 +13,9 @@ import {
   initial3,
   measure,
   RecordError,
+  followUpReadTime,
+  recordReadTime,
+  auditTimeLabel,
   reportsFor,
   sampleRecords,
   saveRecord,
@@ -154,14 +157,32 @@ test('R05 · evidence versions are kept and a later save records the new one', (
 
 test('R06 · outcomes attach with an audit entry and never change the state', () => {
   let rs = saveRecord([], d1, {}, ctx())
-  rs = transition(rs, d1.id, 'open', ctx())
   const rep = reportsFor(one(rs))[0]
   a.ok(rep, 'ES1 has a follow-up')
   const o = measure(one(rs), rep)
+  a.throws(
+    () => attachOutcome(rs, d1.id, o, ctx()),
+    /^RecordError: Mark this decision as open before comparing it with a later report\.$/,
+  )
+  rs = transition(rs, d1.id, 'open', ctx())
   rs = attachOutcome(rs, d1.id, o, ctx())
   a.equal(one(rs).state, 'open')
+  // Demo timeline: the outcome sits on the follow-up read time (23 Jan, 08:00 Madrid); later steps follow it.
+  const measured = one(rs).history.at(-1)!
+  a.equal(measured.asOf, followUpReadTime(rep.reportDate, 'ES1'))
+  a.equal(measured.asOf, '2027-01-23T07:00:00.000Z')
+  a.equal(one(rs).history[0].asOf, d1.asOf)
+  rs = transition(rs, d1.id, 'reviewed', ctx())
+  a.equal(one(rs).history.at(-1)!.asOf, measured.asOf, 'reviewed after reading the report')
+  a.ok(
+    one(rs).history.every((h, i, l) => i === 0 || h.asOf >= l[i - 1].asOf),
+    'timeline in order',
+  )
+  rs = transition(rs, d1.id, 'reopen', ctx())
   a.equal(one(rs).outcome?.verdict, o.verdict)
-  a.equal(one(rs).history.at(-1)!.event, 'Outcome measured')
+  a.equal(one(rs).history.at(-1)!.event, 'Reopened')
+  a.ok(one(rs).history.some((h) => h.event === 'Outcome measured'))
+  a.equal(saveRecord(rs, d1, { note: 'Edited from the 16 Jan view.' }, ctx()).length, 1, 'still editable')
   a.equal(attachOutcome(rs, d1.id, o, ctx()), rs, 'same outcome twice is a no-op')
   a.throws(() => attachOutcome(rs, d1.id, { ...o, reportDate: '2027-01-15' }, ctx()), /later report/)
   a.throws(() => attachOutcome(rs, d1.id, { ...o, verdict: 'great' as never }, ctx()), /valid measurement/)
@@ -233,6 +254,24 @@ test('R09 · sample records are earlier-day examples, valid, measured by the rul
     const rep = followUpReports().find((f) => f.id === r.outcome!.reportId)!
     a.deepEqual(r.outcome, measure(r, rep), 'outcome is computed by measure, not hand-written')
   }
+  const labels = Object.fromEntries(
+    buildBrief({
+      ...initial3,
+      filters: { ...initial3.filters, market: 'All', product: 'All', role: 'All' },
+    }).scopes.map((k) => [k.scope.id, k.scope.label]),
+  )
+  for (const r of s) a.equal(r.scopeLabel, labels[r.scopeId], 'label from the engine')
+  a.ok(s.some((r) => r.scopeLabel === 'UK · Gaming · New app page'))
+  for (const r of s)
+    for (const h of r.history.filter((x) => x.event === 'Outcome measured'))
+      a.equal(h.asOf, followUpReadTime(r.outcome!.reportDate, r.scopeId))
+  for (const r of s) a.equal(r.history[0].asOf, recordReadTime(r), 'saved at its own report read time')
+  const uk = s.find((r) => r.scopeId === 'UK3')!
+  a.equal(auditTimeLabel(uk, uk.history[0]), '9 Jan, 08:00 GMT')
+  a.equal(
+    auditTimeLabel(s.find((r) => r.scopeId === 'DE2')!, { asOf: '2027-01-16T07:00:00.000Z' }),
+    '16 Jan, 08:00 CET',
+  )
   a.ok(!decode3(JSON.stringify({ ...blank3(initial3), records: s }), initial3).corrupt)
   // Samples do not block saving today's decisions.
   a.equal(saveRecord(s, d1, {}, ctx()).length, s.length + 1)

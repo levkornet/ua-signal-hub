@@ -31,7 +31,8 @@ export interface V3 {
   /** The decision shown in the detail panel, or null. */
   openId: string | null
   openDecision: (id: string | null) => void
-  copy: (text: string, what: string) => Promise<void>
+  /** Resolves true when the text reached the clipboard, false when the browser refused. */
+  copy: (text: string, what: string) => Promise<boolean>
   /** Polite live-region message, also shown as a short toast. */
   announce: (message: string) => void
   message: string

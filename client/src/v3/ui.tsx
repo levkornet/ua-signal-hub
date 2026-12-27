@@ -34,7 +34,10 @@ import { AlertTriangle, CheckCircle2, Circle, Info, X } from 'lucide-react'
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
+  useState,
+  type CSSProperties,
   type ButtonHTMLAttributes,
   type ElementType,
   type ReactNode,
@@ -566,10 +569,33 @@ export function ConfirmDialog({
   )
 }
 
+/**
+ * Toast: bottom-right on desktop, above the bottom nav on mobile. While a sheet is open it sits
+ * just above the sheet footer, and on desktop beside the sheet, so it never covers the sheet's
+ * header, status chip or footer actions.
+ */
 export function Toast({ message }: { message: string }) {
+  const [pos, setPos] = useState<CSSProperties | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!message) return
+    const place = () => {
+      const sheet = document.querySelector<HTMLElement>('.u-sheet')
+      if (!sheet) return setPos(undefined)
+      const r = sheet.getBoundingClientRect()
+      const foot = sheet.querySelector<HTMLElement>('.u-sheet-foot')
+      const narrow = window.innerWidth - r.width < 320
+      if (!narrow)
+        return setPos({ right: window.innerWidth - r.left + 16, bottom: 24, left: 'auto', top: 'auto' })
+      const top = foot ? foot.getBoundingClientRect().top : window.innerHeight
+      setPos({ bottom: window.innerHeight - top + 12, right: 16, left: 16, top: 'auto' })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [message])
   if (!message) return null
   return (
-    <div className="u-toast" data-testid="toast" aria-hidden>
+    <div className="u-toast" data-testid="toast" aria-hidden style={pos}>
       {message}
     </div>
   )

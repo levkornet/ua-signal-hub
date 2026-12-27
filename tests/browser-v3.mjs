@@ -146,6 +146,12 @@ group('Entry point', async (p) => {
 })
 group('Brief content and density', async (p) => {
   assert.deepEqual(await values(p), ['€60', '80', '€4,800'])
+  assert.equal(await text(p, 'health-chip'), '1 data hold')
+  assert.equal(await text(p, 'clear-filters'), 'Show whole team')
+  assert.ok(
+    (await id(top(p), 'evidence-chip').allInnerTexts()).some((label) => label.includes('Cost / acquisition')),
+  )
+  assert.match(await flat(id(p, 'decision-row').first()), /Tidewater Cup event/i)
   assert.match(await text(p, 'kpi-cpa'), /€45/)
   assert.match(await text(p, 'kpi-acquisitions'), /\b100\b/)
   assert.match(await text(p, 'kpi-spend'), /€4,000/)
@@ -197,7 +203,14 @@ group('Decision detail and source drill-down', async (p) => {
   const evidence = await text(p, 'panel-evidence')
   await source.click()
   assert.notEqual(await text(p, 'panel-evidence'), evidence)
-  assert.match(await text(p, 'panel-evidence'), /source rows \([1-9]|trend .*\d{4}-\d\d-\d\d/i)
+  const details = await text(p, 'panel-evidence')
+  assert.match(details, /source rows \(synthetic\) Row 1/i)
+  assert.match(details, /trend · matched weekdays/i)
+  const points = id(p, 'panel-evidence').locator('[data-matched]')
+  assert.equal(await points.count(), 5)
+  await btn(panel(p), /^All 29 days$/i).click()
+  assert.equal(await points.count(), 29)
+  assert.doesNotMatch((await points.allInnerTexts()).join(' '), /\d{4}-\d{2}-\d{2}/)
 })
 group('Local save and clipboard', async (p, requests) => {
   const before = requests.length
@@ -207,6 +220,9 @@ group('Local save and clipboard', async (p, requests) => {
   const handoff = (await id(p, 'handoff-preview').innerText()).trim()
   const words = handoff.split(/\s+/).length
   assert.ok(words >= 40 && words <= 80, 'Handoff length ' + words)
+  assert.ok(
+    handoff.endsWith('Demo on synthetic data, not a live alert. Nothing was changed in any platform.'),
+  )
   await btn(p, /^Copy text$/i).click()
   await p.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, handoff)
   assert.match(await text(p, 'save-decision'), /Save local decision/i)
@@ -236,6 +252,37 @@ async function seed(p) {
   await saveDraft(p)
   await close(p)
 }
+group('Toast expiry and navigation', async (p) => {
+  const toast = id(p, 'toast')
+  await open(p)
+  await saveDraft(p)
+  await toast.waitFor()
+  await toast.waitFor({ state: 'hidden', timeout: 5000 })
+  await click(p, 'save-decision')
+  await toast.waitFor()
+  await close(p)
+  await click(p, 'nav-decisions')
+  await records(p).waitFor()
+  await toast.waitFor({ state: 'hidden', timeout: 750 })
+})
+group('Saved owner and next step match the operator lens', async (p) => {
+  await open(p)
+  const step = await flat(id(p, 'panel-next-step').locator('p').first())
+  await saveDraft(p)
+  await close(p)
+  await click(p, 'nav-decisions')
+  const row = records(p)
+  const summary = await flat(row)
+  assert.match(summary, /Sports social|Paid Social · Sports/i)
+  assert.ok(summary.includes(step), 'Draft must display the operator next step')
+  await click(p, 'nav-data')
+  await tab(p, 'data')
+  const { records: saved, model } = JSON.parse((await download(p, 'export-brief')).data)
+  const draft = saved.find((r) => r.origin === 'local' && r.scopeId === 'ES1')
+  assert.equal(draft.ownerRole, 'Sports')
+  assert.equal(draft.nextStep, step)
+  assert.equal(draft.nextStep, model.decisions.find((d) => d.scope.id === 'ES1').actions[draft.ownerRole])
+})
 group('What-if: count-only, full fix and reset', async (p) => {
   const hold = id(p, 'decision-row').filter({ hasText: /measurement hold/i })
   await open(p, hold)
@@ -321,7 +368,14 @@ group('Lens, team scope, filters and reload', async (p) => {
   for (const lens of ['PPC', 'Measurement', 'All']) {
     await select(p, 'lens-select', lens)
     assert.deepEqual(await scope(), ['Spain', 'Sports'])
-    assert.deepEqual(await values(p), numbers)
+    // Role leads first: the event, web hold and app risk have different scoped KPIs.
+    if (lens === 'PPC') {
+      assert.deepEqual((await values(p)).slice(1), ['156', '€5,850'])
+      assert.match(await flat(top(p)), /opportunity to verify/i)
+    } else if (lens === 'Measurement') {
+      assert.equal((await values(p))[0], 'N/A')
+      assert.match(await flat(top(p)), /measurement hold/i)
+    } else assert.deepEqual(await values(p), numbers)
   }
   // Only an incompatible product-specific role may change the product. Never the market.
   await select(p, 'lens-select', 'Gaming')
@@ -339,12 +393,12 @@ group('Lens, team scope, filters and reload', async (p) => {
   assert.deepEqual(await tiles.getByTestId('kpi-value').allInnerTexts(), ['€80', '€60', '€35'])
   for (const tile of await tiles.all()) {
     assert.match(await flat(tile), /Spain|UK|Germany/)
-    assert.match(await flat(tile), /App path|Web path|Event theme/i)
+    assert.match(await flat(tile), /App path|Web path|Tidewater Cup event|New app page/i)
     assert.match(await text(tile, 'kpi-value'), /€|N\/A/)
   }
   const team = await text(p, 'brief-main')
   assert.match(team, /Spain|UK|Germany/)
-  assert.match(team, /App path|Web path|Event theme/i)
+  assert.match(team, /App path|Web path|Tidewater Cup event|New app page/i)
   assert.doesNotMatch(team, /\b(total|aggregate|combined)\b/i)
   await select(p, 'market-select', 'UK')
   await select(p, 'product-select', 'Gaming')
@@ -358,12 +412,32 @@ group('Lens, team scope, filters and reload', async (p) => {
   assert.equal(await id(p, 'market-select').inputValue(), 'Spain')
   assert.equal(await id(p, 'product-select').inputValue(), 'Sports')
 })
+group('Measurement lead order across all markets', async (p) => {
+  await click(p, 'clear-filters')
+  await select(p, 'lens-select', 'Measurement')
+  assert.equal(await id(p, 'market-select').inputValue(), 'All')
+  assert.equal(await id(p, 'product-select').inputValue(), 'All')
+  assert.match(await flat(top(p)), /measurement hold/i)
+  assert.match(await flat(top(p)), /100 vs 72/)
+  const ids = await id(p, 'decision-row').evaluateAll((rows) => rows.map((r) => r.dataset.decisionId))
+  assert.deepEqual(ids, ['BD:UK2:2027-01-15', 'BD:UK3:2027-01-15'])
+  assert.match(await flat(id(p, 'decision-row').last()), /New app page/i)
+  await open(p)
+  assert.match(await flat(panel(p)), /Spain\s*·\s*Sports\s*·\s*Web path/i)
+  assert.match(await text(p, 'panel-evidence'), /100 verified vs 72 matched/i)
+})
 group('Explore search, tiles and mobile', async (p) => {
   await click(p, 'nav-explore')
   const tiles = id(p, 'scope-tile'),
     rows = id(p, 'signal-row')
   await tiles.first().waitFor()
   await rows.first().waitFor()
+  await p.getByRole('heading', { name: /^Stage checks$/i }).waitFor()
+  await p.getByRole('heading', { name: /^Trends$/i }).waitFor()
+  assert.match(
+    await flat(tiles.filter({ hasText: /Web path/i })),
+    /Verified and matched counts differ: 100 vs 72/i,
+  )
   await shot(p, '04-explore')
   const n = await tiles.count(),
     m = await rows.count()
@@ -380,8 +454,7 @@ group('Explore search, tiles and mobile', async (p) => {
 })
 group('Explore sorting', async (p) => {
   const rows = id(p, 'signal-row')
-  // Default Spain/Sports already happens to be alphabetic and highest cost first.
-  // Include other countries so those comparisons exercise a real reorder.
+  // Include other countries so these comparisons exercise a real reorder.
   await select(p, 'lens-select', 'All')
   await select(p, 'market-select', 'All')
   await select(p, 'product-select', 'All')
@@ -399,14 +472,19 @@ group('Decisions, review, reopen and measured follow-up', async (p) => {
   await click(p, 'nav-decisions')
   const row = records(p)
   assert.match(await flat(row), /local draft/i)
+  assert.equal(await id(row, 'load-followup').count(), 0)
   assert.equal(await records(id(p, 'group-open')).count(), 1)
   const expand = () => row.locator('button[aria-expanded=false]').click()
   await expand()
-  assert.match(await flat(p.locator('main')), /not measured/i)
+  assert.equal(await id(row, 'load-followup').count(), 0)
+  assert.match(await flat(row), /mark as open.{0,65}(later report|follow.up)/i)
   await btn(p, /^mark as open$/i).click()
   assert.doesNotMatch(await flat(row), /local draft/i)
+  assert.match(await flat(row), /not measured/i)
+  await id(row, 'load-followup').waitFor()
   await btn(row, /^mark reviewed$/i).click()
   await records(id(p, 'group-reviewed')).waitFor()
+  assert.equal(await id(row, 'load-followup').count(), 0)
   assert.match(await flat(row), /not measured/i)
   await btn(row, /^reopen$/i).click()
   await records(id(p, 'group-open')).waitFor()
@@ -648,9 +726,14 @@ group(
   { local: true },
 )
 
+// --only=<name pattern> narrows an isolated developer check, never the default release run.
+const pattern = process.argv.find((arg) => arg.startsWith('--only='))?.slice(7)
+const selected = pattern ? groups.filter((g) => new RegExp(pattern, 'i').test(g.name)) : groups
+assert.ok(selected.length, 'No matching browser groups')
+if (pattern) console.log('Focused check:', selected.length, 'of', groups.length, 'groups')
 await runProduction(async (browser, url) => {
   const failures = []
-  for (const { name, run, width = 1440, height = 900, local = false } of groups) {
+  for (const { name, run, width = 1440, height = 900, local = false } of selected) {
     const context = await browser.newContext({
       viewport: { width, height },
       reducedMotion: 'reduce',
@@ -692,10 +775,10 @@ await runProduction(async (browser, url) => {
     } else console.log('PASS', name)
   }
   console.log(
-    groups.length -
+    selected.length -
       failures.length +
       '/' +
-      groups.length +
+      selected.length +
       ' passed in Chromium ' +
       browser.version() +
       '. Failed: ' +

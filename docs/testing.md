@@ -21,7 +21,7 @@ Runs strict TypeScript checking across `shared/`, `client/`, and `tests/` with `
 
 ### 2. Logic tests
 
-Run the full logic suite (7 test files, 118 tests total):
+Run the full logic suite (7 test files, 137 tests total):
 
 ```bash
 npm test

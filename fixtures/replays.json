@@ -1,0 +1,739 @@
+[
+  {
+    "mode": "A",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-1ohx953",
+    "signals": [
+      {
+        "id": "R01:ES:Atlas:Sports:EVENT_A:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "A",
+        "market": "Spain",
+        "brand": "Atlas",
+        "product": "Sports",
+        "theme_key": "EVENT_A",
+        "rule": "R01",
+        "title": "Shared demand spike",
+        "status": "CROSS_CHANNEL_REVIEW",
+        "queue": "Review",
+        "confidence": "HIGH",
+        "priority": 100,
+        "lead": "PPC",
+        "support": [
+          "Sports",
+          "ASO"
+        ],
+        "evidence": "Search interest rose from 100 to 145. Store visitors rose 26%.",
+        "investigation": "Check the event mapping, search coverage and store dates with ASO. Ask Sports to verify readiness.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 1,
+          "urgency": 1,
+          "readiness": 1
+        },
+        "hypothesis": "Search and store discovery rose together. The timing is consistent with the event, but page traffic alone does not prove intent.",
+        "alternatives": "Fixture news, a seasonal swing or a change in auction coverage could also explain the rise.",
+        "change_criteria": "If the search proxy falls below +25%, store visitors fall below +15%, or both feeds have one origin, withdraw the shared-demand hypothesis.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R01",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "A-ppc-2027-01-15-7t08yn",
+          "A-social-2027-01-15-1tyv4ro",
+          "A-app-2027-01-15-d733ke",
+          "A-calendar-2027-01-15-uvbl23"
+        ],
+        "baseline_ids": [
+          "A-ppc-2027-01-08-a2bw8r",
+          "A-ppc-2027-01-01-5o96ad",
+          "A-ppc-2026-12-25-1k5kqt7",
+          "A-ppc-2026-12-18-1ks0awb",
+          "A-app-2027-01-08-zctzhg",
+          "A-app-2027-01-01-66zyar",
+          "A-app-2026-12-25-1814wb0",
+          "A-app-2026-12-18-ijrb4u",
+          "A-social-2027-01-08-f7ah7p",
+          "A-social-2027-01-01-1el6udg",
+          "A-social-2026-12-25-1rs7qqd",
+          "A-social-2026-12-18-2jb0qz"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "B",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-5mygez",
+    "signals": [
+      {
+        "id": "R02:UK:Northstar:Sports:STORE_PAGE_A:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "B",
+        "market": "UK",
+        "brand": "Northstar",
+        "product": "Sports",
+        "theme_key": "STORE_PAGE_A",
+        "rule": "R02",
+        "title": "Store conversion drop",
+        "status": "INVESTIGATE_ASO",
+        "queue": "Review",
+        "confidence": "MEDIUM",
+        "priority": 70,
+        "lead": "ASO",
+        "support": [
+          "PPC",
+          "Sports"
+        ],
+        "evidence": "Conversion fell from 32% to 20% despite 25% more visitors.",
+        "investigation": "Verify the iOS release, page eligibility and technical checks. Compare like-for-like visitors.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0.5,
+          "urgency": 0.5,
+          "readiness": 0.5
+        },
+        "hypothesis": "More visitors reached the page, but fewer converted. Check store eligibility or technical friction before interpreting demand.",
+        "alternatives": "A release change is only a lead. Traffic mix, page assignment and delayed reporting could produce the same pattern.",
+        "change_criteria": "If conversion returns to within 5 pp of its reference or visitor growth drops below 15%, close the bottleneck review.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T08:00:00.000Z",
+        "as_of": "2027-01-16T08:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R02",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "B-app-2027-01-15-1y7qgpt",
+          "B-ppc-2027-01-15-1lfwy9w"
+        ],
+        "baseline_ids": [
+          "B-app-2027-01-08-il6zhy",
+          "B-app-2027-01-01-t775x5",
+          "B-app-2026-12-25-35g40i",
+          "B-app-2026-12-18-wmj520",
+          "B-ppc-2027-01-08-6brug1",
+          "B-ppc-2027-01-01-sq811v",
+          "B-ppc-2026-12-25-hnsbpn",
+          "B-ppc-2026-12-18-cizx07"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "C",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-m2yeh6",
+    "signals": [
+      {
+        "id": "R03:DE:Meridian:Gaming:CATEGORY_B:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "C",
+        "market": "Germany",
+        "brand": "Meridian",
+        "product": "Gaming",
+        "theme_key": "CATEGORY_B",
+        "rule": "R03",
+        "title": "Creative fatigue risk",
+        "status": "CREATIVE_QUALITY_REVIEW",
+        "queue": "Review",
+        "confidence": "MEDIUM",
+        "priority": 55,
+        "lead": "Gaming",
+        "support": [
+          "PPC"
+        ],
+        "evidence": "Frequency rose from 2× to 3×. CTR fell from 1.6% to 1%.",
+        "investigation": "Compare placement mix and the approved visual variants at the same reach grain.",
+        "components": {
+          "severity": 0.5,
+          "evidenceStrength": 0.5,
+          "urgency": 0.5,
+          "readiness": 1
+        },
+        "hypothesis": "Repeated exposure and falling response are consistent with creative fatigue. This is a hypothesis, not a causal finding.",
+        "alternatives": "A placement shift, reporting delay or a different audience mix could explain response. Search is a separate demand check.",
+        "change_criteria": "A CTR decline smaller than 20%, frequency growth below 25% or a placement explanation weakens this hypothesis.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R03",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "C-social-2027-01-15-4kns02",
+          "C-ppc-2027-01-15-7uh36w"
+        ],
+        "baseline_ids": [
+          "C-social-2027-01-08-1d2tnu5",
+          "C-social-2027-01-01-1kbgdq",
+          "C-social-2026-12-25-ly9tat",
+          "C-social-2026-12-18-zk9zq7",
+          "C-ppc-2027-01-08-5uj78",
+          "C-ppc-2027-01-01-qd7q17",
+          "C-ppc-2026-12-25-11d4sqp",
+          "C-ppc-2026-12-18-d2h5jg"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "D",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-214dwx",
+    "signals": [
+      {
+        "id": "R04:ES:Atlas:Gaming:CATEGORY_D:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "D",
+        "market": "Spain",
+        "brand": "Atlas",
+        "product": "Gaming",
+        "theme_key": "CATEGORY_D",
+        "rule": "R04",
+        "title": "Market estimate divergence",
+        "status": "MARKET_REVIEW",
+        "queue": "Review",
+        "confidence": "MEDIUM",
+        "priority": 50,
+        "lead": "ASO",
+        "support": [
+          "Gaming",
+          "PPC"
+        ],
+        "evidence": "The modeled range is 2,800–3,600. Own visitors moved +2%.",
+        "investigation": "Verify panel coverage, date and category mapping against the independent visibility observation.",
+        "components": {
+          "severity": 0.5,
+          "evidenceStrength": 0.5,
+          "urgency": 0.5,
+          "readiness": 0.5
+        },
+        "hypothesis": "The modeled category range moved more than our own page traffic. Check the panel before drawing a market conclusion.",
+        "alternatives": "Provider coverage, category remapping or rank volatility could explain the estimate. Actual competitor installs, spend and results are unknown.",
+        "change_criteria": "A revised interval below the threshold or matching movement in own visitors would remove the divergence.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R04",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "D-estimate-2027-01-15-1h37hxw",
+          "D-app-2027-01-15-163t4ns",
+          "D-observation-2027-01-15-1bl503y"
+        ],
+        "baseline_ids": [
+          "D-estimate-2027-01-08-1sau23n",
+          "D-estimate-2027-01-01-wg3t2m",
+          "D-estimate-2026-12-25-1qhllst",
+          "D-estimate-2026-12-18-ox6df9",
+          "D-app-2027-01-08-f4z0qy",
+          "D-app-2027-01-01-j8maq7",
+          "D-app-2026-12-25-1au7s86",
+          "D-app-2026-12-18-m5sqhk",
+          "D-observation-2027-01-08-1onzlw3",
+          "D-observation-2027-01-01-e9evaa",
+          "D-observation-2026-12-25-1rhsfhx",
+          "D-observation-2026-12-18-1mg42qh"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "E",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-16eo5wf",
+    "signals": [
+      {
+        "id": "R05:UK:Northstar:Gaming:CATEGORY_E:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "E",
+        "market": "UK",
+        "brand": "Northstar",
+        "product": "Gaming",
+        "theme_key": "CATEGORY_E",
+        "rule": "R05",
+        "title": "Measurement mismatch",
+        "status": "HOLD_MEASUREMENT",
+        "queue": "Integrity",
+        "confidence": "BLOCKED",
+        "priority": null,
+        "lead": "Measurement",
+        "support": [
+          "Gaming",
+          "PPC"
+        ],
+        "evidence": "72 events in the matched feed vs 100 in BI. CPQE is withheld.",
+        "investigation": "Check the mapping and attribution window. Reconcile the mature feeds before relying on CPQE.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0,
+          "urgency": 1,
+          "readiness": 0
+        },
+        "hypothesis": "Two feeds intended to count the same aggregate outcome do not reconcile. A business conclusion would be premature.",
+        "alternatives": "Different windows, maturity, definition changes or an ID mismatch can affect reconciliation. Platform events may legitimately differ.",
+        "change_criteria": "Confirm QA and matched definitions, then reconcile both counts. A zero canonical base needs investigation, not a percentage.",
+        "expires": "2027-01-18",
+        "blocked_by": [
+          "Event mapping: FAIL",
+          "28 events apart (28%)"
+        ],
+        "suppressed": [
+          "R07",
+          "R10",
+          "CPQE"
+        ],
+        "observed_at": "2027-01-16T08:00:00.000Z",
+        "as_of": "2027-01-16T08:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R05",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "E-bi-2027-01-15-nq20lz",
+          "E-social-2027-01-15-1fvbtu7"
+        ],
+        "baseline_ids": [
+          "E-bi-2027-01-08-1scd8vw",
+          "E-bi-2027-01-01-qncxag",
+          "E-bi-2026-12-25-u2kxlm",
+          "E-bi-2026-12-18-pdfkyg",
+          "E-social-2027-01-08-lc5c53",
+          "E-social-2027-01-01-19jmvoi",
+          "E-social-2026-12-25-tf1nnv",
+          "E-social-2026-12-18-1v6j8vt"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "F",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-14xzcsa",
+    "signals": [
+      {
+        "id": "R06:DE:Meridian:Sports:EVENT_F:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "F",
+        "market": "Germany",
+        "brand": "Meridian",
+        "product": "Sports",
+        "theme_key": "EVENT_F",
+        "rule": "R06",
+        "title": "Stale search feed",
+        "status": "HOLD_DATA",
+        "queue": "Integrity",
+        "confidence": "BLOCKED",
+        "priority": null,
+        "lead": "PPC",
+        "support": [
+          "Sports",
+          "Measurement",
+          "ASO"
+        ],
+        "evidence": "The search feed is 60h old. Current search metrics are unavailable.",
+        "investigation": "Verify the last complete report and rerun with a fresh snapshot. Do not fill missing values with zero.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0,
+          "urgency": 1,
+          "readiness": 0
+        },
+        "hypothesis": "Coverage is incomplete. A missing row does not mean performance fell to zero.",
+        "alternatives": "A late handoff, a suppressed aggregate or source coverage may explain the gap.",
+        "change_criteria": "A fresh, complete and valid replacement can clear the hold. The actual observed values must then qualify on their own.",
+        "expires": "2027-01-18",
+        "blocked_by": [
+          "Paid Search: 60h old, above the 36h limit"
+        ],
+        "suppressed": [
+          "R01",
+          "R07"
+        ],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "missing",
+        "source_id": "rules-R06",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "F-ppc-2027-01-15-1wg6bgj",
+          "F-app-2027-01-15-1t3nmnr",
+          "F-social-2027-01-15-1ofzrpq"
+        ],
+        "baseline_ids": [
+          "F-ppc-2027-01-08-15o1nvp",
+          "F-ppc-2027-01-01-cw4mgr",
+          "F-ppc-2026-12-25-aw5xbl",
+          "F-ppc-2026-12-18-g9a2ax",
+          "F-app-2027-01-08-1qesogv",
+          "F-app-2027-01-01-4nwr96",
+          "F-app-2026-12-25-idx63n",
+          "F-app-2026-12-18-he3fel",
+          "F-social-2027-01-08-d6006a",
+          "F-social-2027-01-01-eq60nh",
+          "F-social-2026-12-25-160xm82",
+          "F-social-2026-12-18-93ct74"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "G",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-1i08bbw",
+    "signals": [
+      {
+        "id": "R07:ES:Atlas:Sports:BRAND_A:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "G",
+        "market": "Spain",
+        "brand": "Atlas",
+        "product": "Sports",
+        "theme_key": "BRAND_A",
+        "rule": "R07",
+        "title": "Possible channel overlap",
+        "status": "INVESTIGATE_OVERLAP",
+        "queue": "Review",
+        "confidence": "MEDIUM",
+        "priority": 55,
+        "lead": "Measurement",
+        "support": [
+          "Sports",
+          "PPC"
+        ],
+        "evidence": "Exposure +40%, branded search +30%, mature outcomes +2.5%.",
+        "investigation": "Draft a matched-period or permitted randomized aggregate test. Pre-register the metric and interference checks.",
+        "components": {
+          "severity": 0.5,
+          "evidenceStrength": 0.5,
+          "urgency": 0.5,
+          "readiness": 1
+        },
+        "hypothesis": "Exposure and branded search rose without a similar change in independent events. A coordinated measurement test may separate overlap from growth.",
+        "alternatives": "Seasonality, existing brand demand or changes in organic traffic could generate this pattern. Correlation is not incrementality.",
+        "change_criteria": "A mature outcome movement outside ±5% removes this specific pattern. Only a controlled comparison addresses incremental effect.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R07",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "G-social-2027-01-15-3yjdkk",
+          "G-ppc-2027-01-15-j9aa9i",
+          "G-bi-2027-01-15-1ia8r2s",
+          "G-app-2027-01-15-1xnm62y"
+        ],
+        "baseline_ids": [
+          "G-social-2027-01-08-1ljt1hu",
+          "G-social-2027-01-01-1s0djdx",
+          "G-social-2026-12-25-150j8yq",
+          "G-social-2026-12-18-1r1ndts",
+          "G-ppc-2027-01-08-13qp3z1",
+          "G-ppc-2027-01-01-7uaeg6",
+          "G-ppc-2026-12-25-17501l4",
+          "G-ppc-2026-12-18-1pou5iw",
+          "G-bi-2027-01-08-lmkd2a",
+          "G-bi-2027-01-01-12x9bx2",
+          "G-bi-2026-12-25-89k8sk",
+          "G-bi-2026-12-18-mlpuoe",
+          "G-app-2027-01-08-1lbv25a",
+          "G-app-2027-01-01-1cqwr0h",
+          "G-app-2026-12-25-mp34fi",
+          "G-app-2026-12-18-1g7n9hg"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "H",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-1tcuzzr",
+    "signals": [
+      {
+        "id": "R08:UK:Northstar:Gaming:PAGE_H:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "H",
+        "market": "UK",
+        "brand": "Northstar",
+        "product": "Gaming",
+        "theme_key": "PAGE_H",
+        "rule": "R08",
+        "title": "Small-sample spike",
+        "status": "WATCH_INSUFFICIENT_SAMPLE",
+        "queue": "Watch",
+        "confidence": "LOW",
+        "priority": null,
+        "lead": "ASO",
+        "support": [
+          "Measurement"
+        ],
+        "evidence": "Downloads moved from 3 to 6 on only 25 eligible visitors.",
+        "investigation": "Collect more observations only. Recheck after the sample and baseline meet the minimums.",
+        "components": {
+          "severity": 0,
+          "evidenceStrength": 0,
+          "urgency": 0,
+          "readiness": 0
+        },
+        "hypothesis": "The relative movement is large, but too few observations support it.",
+        "alternatives": "A few extra events can move the ratio sharply. Random variation has not been ruled out.",
+        "change_criteria": "Require at least 200 page visitors, or 1,000 impressions and 50 clicks for CTR, with three complete matching weekdays.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T08:00:00.000Z",
+        "as_of": "2027-01-16T08:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R08",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "H-app-2027-01-15-1av9z58",
+          "H-social-2027-01-15-bbtmup"
+        ],
+        "baseline_ids": [
+          "H-app-2027-01-08-1uzdnc4",
+          "H-app-2027-01-01-psg6z7",
+          "H-app-2026-12-25-1rdcfkg",
+          "H-app-2026-12-18-1ef80du",
+          "H-social-2027-01-08-296av9",
+          "H-social-2027-01-01-13nyes2",
+          "H-social-2026-12-25-160uk5p",
+          "H-social-2026-12-18-14cp6gb"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "I",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-37gfjx",
+    "signals": []
+  },
+  {
+    "mode": "C2",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-iqh2fc",
+    "signals": [
+      {
+        "id": "R10:DE:Meridian:Gaming:GROUP_C2:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "C2",
+        "market": "Germany",
+        "brand": "Meridian",
+        "product": "Gaming",
+        "theme_key": "GROUP_C2",
+        "rule": "R10",
+        "title": "Funnel quality decline",
+        "status": "INVESTIGATE_FUNNEL",
+        "queue": "Review",
+        "confidence": "MEDIUM",
+        "priority": 75,
+        "lead": "Gaming",
+        "support": [
+          "Measurement"
+        ],
+        "evidence": "CTR +50% relative, while landing quality fell from 20% to 10%.",
+        "investigation": "Check tracking, placement mix and the landing page against the matched reporting cohort.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0.5,
+          "urgency": 0.5,
+          "readiness": 1
+        },
+        "hypothesis": "More ad engagement coincided with weaker downstream quality. Treat this as a funnel investigation, not a win.",
+        "alternatives": "Tracking changes, placement mix, landing friction or a cohort definition shift may be responsible.",
+        "change_criteria": "The divergence clears if engagement growth drops below 25% or the mature quality loss is smaller than 5 pp.",
+        "expires": "2027-01-18",
+        "blocked_by": [],
+        "suppressed": [],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "complete",
+        "source_id": "rules-R10",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "C2-social-2027-01-15-194azdy",
+          "C2-bi-2027-01-15-qxfhuh"
+        ],
+        "baseline_ids": [
+          "C2-social-2027-01-08-1msgryf",
+          "C2-social-2027-01-01-hptj84",
+          "C2-social-2026-12-25-11wsgfj",
+          "C2-social-2026-12-18-4jtcm5",
+          "C2-bi-2027-01-08-tvq2ok",
+          "C2-bi-2027-01-01-apxdmg",
+          "C2-bi-2026-12-25-x3xgbq",
+          "C2-bi-2026-12-18-by8dgo"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "F2",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-17khtfy",
+    "signals": [
+      {
+        "id": "R06:DE:Meridian:Sports:EVENT_F2:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "F2",
+        "market": "Germany",
+        "brand": "Meridian",
+        "product": "Sports",
+        "theme_key": "EVENT_F2",
+        "rule": "R06",
+        "title": "Conflicting discovery signals",
+        "status": "HOLD_DATA",
+        "queue": "Integrity",
+        "confidence": "BLOCKED",
+        "priority": null,
+        "lead": "ASO",
+        "support": [
+          "Sports",
+          "Measurement",
+          "PPC"
+        ],
+        "evidence": "Search +30%, iOS visitors −20%. Android unknown.",
+        "investigation": "Check release timing, Android coverage and measurement. Do not extrapolate between operating systems.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0,
+          "urgency": 1,
+          "readiness": 0
+        },
+        "hypothesis": "The sources disagree. A search rise does not establish shared demand.",
+        "alternatives": "The iOS release or incomplete Android coverage may explain the difference.",
+        "change_criteria": "A fresh, complete and valid replacement can clear the hold. The actual observed values must then qualify on their own.",
+        "expires": "2027-01-18",
+        "blocked_by": [
+          "Store · Android: missing coverage",
+          "Conflicting evidence: search +30% vs iOS visitors −20%. No extrapolation across OS."
+        ],
+        "suppressed": [
+          "R01"
+        ],
+        "observed_at": "2027-01-16T07:00:00.000Z",
+        "as_of": "2027-01-16T07:00:00.000Z",
+        "coverage_state": "missing",
+        "source_id": "rules-R06",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "F2-android-2027-01-15-1aur920",
+          "F2-ppc-2027-01-15-1pwskyq",
+          "F2-app-2027-01-15-e6l9uu"
+        ],
+        "baseline_ids": [
+          "F2-ppc-2027-01-08-1gspz7z",
+          "F2-ppc-2027-01-01-12ihgto",
+          "F2-ppc-2026-12-25-11sm95k",
+          "F2-ppc-2026-12-18-1bked37",
+          "F2-app-2027-01-08-1uusdlr",
+          "F2-app-2027-01-01-48l92a",
+          "F2-app-2026-12-25-vbwbyr",
+          "F2-app-2026-12-18-c20mlx",
+          "F2-android-2027-01-08-1d8j4if",
+          "F2-android-2027-01-01-15tsula",
+          "F2-android-2026-12-25-rnjd1v",
+          "F2-android-2026-12-18-mu5e5t"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "H2",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-wyw8ft",
+    "signals": [
+      {
+        "id": "R06:UK:Northstar:Gaming:COHORT_H2:2027-01-15",
+        "report_date": "2027-01-15",
+        "scenario_id": "H2",
+        "market": "UK",
+        "brand": "Northstar",
+        "product": "Gaming",
+        "theme_key": "COHORT_H2",
+        "rule": "R06",
+        "title": "Incomplete cohort",
+        "status": "HOLD_DATA",
+        "queue": "Integrity",
+        "confidence": "BLOCKED",
+        "priority": null,
+        "lead": "Measurement",
+        "support": [
+          "Gaming",
+          "PPC",
+          "ASO"
+        ],
+        "evidence": "Business BI: partial coverage. Dependent comparisons are held.",
+        "investigation": "Verify the last complete report and rerun with a fresh snapshot. Do not fill missing values with zero.",
+        "components": {
+          "severity": 1,
+          "evidenceStrength": 0,
+          "urgency": 1,
+          "readiness": 0
+        },
+        "hypothesis": "Coverage is incomplete. A missing row does not mean performance fell to zero.",
+        "alternatives": "A late handoff, a suppressed aggregate or source coverage may explain the gap.",
+        "change_criteria": "A fresh, complete and valid replacement can clear the hold. The actual observed values must then qualify on their own.",
+        "expires": "2027-01-18",
+        "blocked_by": [
+          "Business BI: partial coverage"
+        ],
+        "suppressed": [
+          "R07",
+          "R10"
+        ],
+        "observed_at": "2027-01-16T08:00:00.000Z",
+        "as_of": "2027-01-16T08:00:00.000Z",
+        "coverage_state": "partial",
+        "source_id": "rules-R06",
+        "source_version": "1.0.0",
+        "data_kind": "synthetic",
+        "evidence_ids": [
+          "H2-bi-2027-01-15-gghaoh"
+        ],
+        "baseline_ids": [
+          "H2-bi-2027-01-08-1wv3ctx",
+          "H2-bi-2027-01-01-x747o3",
+          "H2-bi-2026-12-25-1cw1a7z",
+          "H2-bi-2026-12-18-1nrsv5x"
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "H2",
+    "clock": 14,
+    "snapshot_id": "SYN-2701-2027-01-15-1rkxrth",
+    "signals": []
+  },
+  {
+    "mode": "baseline",
+    "clock": 8,
+    "snapshot_id": "SYN-2701-2027-01-15-y31xsz",
+    "signals": []
+  }
+]

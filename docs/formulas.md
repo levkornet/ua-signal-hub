@@ -2,7 +2,7 @@
 
 This document specifies the arithmetic, baseline rules, and withholding conditions used in UA Signal Hub. All values in the prototype are synthetic and denominated in EUR with a fixed fictional currency basis.
 
-Configured thresholds below come from `defaultConfig` in `shared/v3/index.ts` (`v3-prototype-1`). They are prototype settings, not real operational targets.
+Configured thresholds below come from `defaultConfig` in `shared/v3/config.ts` (re-exported by `shared/v3/index.ts`, version `v3-prototype-1`). They are prototype settings, not real operational targets.
 
 ## Cost per verified acquisition
 
@@ -47,17 +47,17 @@ For cost per acquisition against a configured scope target (`target`):
   - Cost above configured target by at least `10%` (`cpaAboveTargetPct = 10`).
   - Verified acquisitions down by at least `15%` (`volumeDropPct = 15`) while spend is not down by at least `10%` (`spendFlatPct = 10`).
 
-Configured prototype targets (EUR): `ES1: 45`, `ES2: 45`, `ES3: 45`, `ES4: 48`, `UK1: 45`, `UK2: 46`, `UK3: 50`, `DE1: 45`, `DE2: 52`.
+Configured prototype targets (EUR): `ES1: 45`, `ES2: 45`, `ES3: 45`, `ES4: 48`, `UK1: 45`, `UK2: 46`, `UK3: 50`, `DE1: 45`, `DE2: 52`, with `defaultTarget: 45` for scopes without their own entry (such as the regression scenarios).
 
 ## Above target cost at observed volume
 
-When a scope has a valid mature cost per acquisition and a configured target, the observed gap to target is:
+When a scope has a valid mature cost per acquisition and a configured target, the observed amount above target is:
 
 ```
 gap_to_target = max(0, matched_spend - target * verified_acquisitions)
 ```
 
-**What this is:** an arithmetic decomposition of how much more spend was recorded on the report day than `target * verified_acquisitions` at the observed acquisition volume.
+**What this is:** an arithmetic measure labelled **above target cost at observed volume**, showing how much more spend was recorded on the report day than `target * verified_acquisitions` at the observed acquisition volume.
 
 **What this is not:**
 

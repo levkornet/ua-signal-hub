@@ -13,6 +13,12 @@ for (const [path, pkg] of Object.entries(lock.packages)) {
   const terms = license ? await readFile(path + '/' + license, 'utf8') : pkg.license
   sections.push('## ' + name + ' ' + pkg.version + '\n\n' + terms.trim())
 }
+// Build-time packages whose output is copied into the shipped stylesheet.
+for (const path of ['node_modules/tailwindcss']) {
+  const pkg = lock.packages[path]
+  const terms = await readFile(path + '/LICENSE', 'utf8')
+  sections.push('## tailwindcss ' + pkg.version + ' (base styles in the bundled stylesheet)\n\n' + terms.trim())
+}
 const notices = sections.join('\n\n') + '\n'
 const plain = notices.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const page = shell.replace(

@@ -359,13 +359,11 @@ function evidencePool(r: Read) {
       r.costRisk ? 'supports' : 'context',
       cpa.tone,
       r.costRisk
-        ? r.driver === 'spend'
-          ? 'Spend rose; outcomes did not.'
-          : r.driver === 'outcomes'
-            ? 'Outcomes fell at steady spend.'
-            : r.driver === 'both'
-              ? 'Spend up, outcomes down.'
-              : 'Above the configured target.'
+        ? 'Spend ' +
+            moveWord(spend.change.rel) +
+            ', verified acquisitions ' +
+            moveWord(acquisitions.change.rel) +
+            '.'
         : cpa.vsTarget.state === 'below'
           ? 'At or below target.'
           : 'Inside the trigger.',
@@ -653,7 +651,7 @@ interface Copy {
 }
 function copyFor(call: Call, r: Read): Copy {
   const { o, c, cfg } = r
-  const cost = eur(o.cpa.value)
+  const cost = o.cost.ok ? eur(o.cpa.value) : 'not readable'
   const target = eur(o.cpa.target)
   const spendRel = moveWord(o.spend.change.rel)
   const volRel = moveWord(o.acquisitions.change.rel)
@@ -752,19 +750,17 @@ function copyFor(call: Call, r: Read): Copy {
       }
     case 'risk_volume':
       return {
-        title: 'Find why verified acquisitions fell at steady spend',
+        title: 'Find why verified acquisitions fell',
         summary:
           'Verified acquisitions ' +
           volRel +
           ' with spend ' +
           spendRel +
-          '; cost is ' +
-          cost +
-          ' against a ' +
-          target +
-          ' target.',
+          (o.cost.ok
+            ? '; cost is ' + cost + ' against a ' + target + ' target.'
+            : '; cost is not readable at this volume.'),
         actions: [
-          'Check delivery, audience and landing path for the fall in verified acquisitions at steady spend.',
+          'Check delivery, audience and landing path for the fall in verified acquisitions.',
           'Check search coverage and query mix for lost volume in this scope.',
           'Check store page availability and conversion for this path.',
           'Confirm the verified count is complete and mature before the team acts.',
@@ -841,9 +837,9 @@ function copyFor(call: Call, r: Read): Copy {
           pc(o.qualityRate.baseline) +
           ' to ' +
           pc(o.qualityRate.value) +
-          ' while cost is ' +
-          cost +
-          '; low cost alone is not enough.',
+          (o.cost.ok
+            ? ' while cost is ' + cost + '; low cost alone is not enough.'
+            : '; cost is not readable for this report.'),
         actions: [
           'Review audience, offer and creative mix behind the weaker quality cohort before adding spend.',
           'Check whether query mix shifted toward lower-intent terms in this scope.',
@@ -874,8 +870,10 @@ function copyFor(call: Call, r: Read): Copy {
                 ? 'Fix outcome mapping before reading cost'
                 : k === 'zero'
                   ? 'Confirm the zero verified count first'
-                  : 'Reconcile outcome counts before reading cost',
-        summary: 'Cost cannot be read. ' + o.cost.reason + '. This is a data gap, not a performance result.',
+                  : k === 'spend'
+                    ? 'Confirm matched spend before reading cost'
+                    : 'Reconcile outcome counts before reading cost',
+        summary: 'Cost cannot be read. ' + o.cost.reason + '. A data gap, not a performance result.',
         actions: [
           'Hold cost-based changes for this scope until Measurement clears the outcome report.',
           'Do not read search efficiency for this scope until the hold clears.',
@@ -888,7 +886,9 @@ function copyFor(call: Call, r: Read): Copy {
                 ? 'Fix the event mapping and re-run reconciliation; matching counts alone will not clear it.'
                 : k === 'zero'
                   ? 'Confirm whether zero verified acquisitions is real or a reporting gap.'
-                  : 'Reconcile the two outcome counts and confirm which is correct.',
+                  : k === 'spend'
+                    ? 'Confirm whether the missing spend is real or a reconciliation gap.'
+                    : 'Reconcile the two outcome counts and confirm which is correct.',
         ],
         plan: 'Re-read this scope once the hold clears. No performance comparison before that.',
         success:
@@ -1221,16 +1221,6 @@ function impactOf(call: Call, r: Read): Impact {
         : 'max(0, ' + eur(spend) + ' − ' + eur(cpa.target) + ' × ' + int(count) + ')',
     driver: r.driver,
   }
-  if (cpa.status !== 'ok')
-    return {
-      measure: 'none',
-      label: 'Cost / acquisition',
-      value: 'N/A',
-      change: cpa.reason,
-      tone: 'warn',
-      ...base,
-      driver: 'none',
-    }
   if (call.riskKind === 'quality')
     return {
       measure: 'quality_vs_baseline',
@@ -1240,7 +1230,7 @@ function impactOf(call: Call, r: Read): Impact {
       tone: 'bad',
       ...base,
     }
-  if (call.riskKind === 'volume' && !r.costRisk)
+  if (call.riskKind === 'volume' && (!r.costRisk || cpa.status !== 'ok'))
     return {
       measure: 'volume_vs_baseline',
       label: 'Verified acquisitions',
@@ -1248,6 +1238,16 @@ function impactOf(call: Call, r: Read): Impact {
       change: rel(o.acquisitions.change.rel) + ' vs baseline',
       tone: 'bad',
       ...base,
+    }
+  if (cpa.status !== 'ok')
+    return {
+      measure: 'none',
+      label: 'Cost / acquisition',
+      value: 'N/A',
+      change: cpa.reason,
+      tone: 'warn',
+      ...base,
+      driver: 'none',
     }
   const overTarget = (cpa.vsTarget.rel ?? 0) > 0
   return {
@@ -1295,6 +1295,8 @@ export function decide(
       (o.cpa.vsTarget.rel !== null && o.cpa.vsTarget.rel >= cfg.cpaAboveTargetPct - EPS))
   const volumeRisk =
     o.cost.level !== 'hold' &&
+    // A count can only be said to have fallen against a baseline that is itself large enough to read.
+    (o.acquisitions.baseline ?? 0) >= cfg.minVerified &&
     v !== null &&
     v <= -cfg.volumeDropPct + EPS &&
     s !== null &&
@@ -1422,7 +1424,9 @@ export function decide(
             label: 'Tomorrow',
             reason:
               call.disposition === 'measurement_hold'
-                ? 'Cost stays unreadable until the hold clears.'
+                ? outcomeBlocked
+                  ? 'Cost stays unreadable until the hold clears.'
+                  : 'Demand conclusions wait until the evidence hold clears.'
                 : 'No spend is above target today; check before the next report.',
           }
   const reasons = [
@@ -1435,10 +1439,12 @@ export function decide(
     tier === 3 ? 'No trigger met' : '',
   ].filter(Boolean)
 
+  // A test is read on cost, so it is offered only when cost is readable for this cohort.
   const testAvailable =
-    call.disposition === 'efficiency_risk' ||
-    call.disposition === 'funnel_blocker' ||
-    call.disposition === 'opportunity'
+    o.cost.ok &&
+    (call.disposition === 'efficiency_risk' ||
+      call.disposition === 'funnel_blocker' ||
+      call.disposition === 'opportunity')
   const dependencies: BusinessDecision['dependencies'] = [
     {
       label: 'Mature verified outcomes',
@@ -1488,6 +1494,15 @@ export function decide(
       : o.cost.level === 'watch'
         ? [{ conclusion: 'Exact cost for this report', reason: o.cost.reason, owner: 'Measurement' }]
         : []
+  // A risk outranks an evidence hold, but the hold still blocks any demand conclusion in the same scope.
+  if (call.disposition !== 'measurement_hold')
+    for (const item of health)
+      if (item.state === 'hold' && item.source !== 'Outcome report')
+        blocked.push({
+          conclusion: 'Demand or opportunity in this scope',
+          reason: item.source + ': ' + lower(item.reason),
+          owner: item.owner,
+        })
   const role: Role = lens === 'All' ? call.owner : lens
   const asked = role === call.owner ? call.partner : call.owner
   const checks: Check[] = [
@@ -1577,7 +1592,9 @@ export function decide(
     successCriterion: copy.success,
     stopCondition: copy.stop,
     testAvailable,
-    whyNot: testAvailable ? '' : copy.whyNot,
+    whyNot: testAvailable
+      ? ''
+      : copy.whyNot || 'Cost is not readable for this cohort, so a test could not be read.',
     observations: signals.map((x) => ({ rule: x.rule, signalId: x.id, title: x.title })),
     priority: { tier, tierLabel: tierNames[tier], reasons },
     whatIfs,
@@ -1716,7 +1733,8 @@ function presets(call: Call, r: Read): WhatIfPreset[] {
         )
       break
     case 'hold_outcome':
-      if (o.cost.kind === 'pending')
+      if (o.cost.kind === 'pending') {
+        if (id !== 'H2') break
         out.push(
           make(
             'later',
@@ -1726,13 +1744,28 @@ function presets(call: Call, r: Read): WhatIfPreset[] {
             14,
           ),
         )
-      else if (o.cost.kind === 'immature')
+      } else if (o.cost.kind === 'immature')
         out.push(
           make('mature', 'Cohort matures', 'Changes one input: maturity of the outcome cohort.', {
             mature: true,
           }),
         )
-      else
+      else if (o.cost.kind === 'zero' && baseCount !== null)
+        out.push(
+          make(
+            'volume',
+            'Verified acquisitions back at ' + int(baseCount),
+            'Changes one input: the mature verified count, with both counts matching.',
+            { events: baseCount, aligned: baseCount },
+          ),
+        )
+      else if (o.cost.kind === 'spend' && baseSpend !== null)
+        out.push(
+          make('spend', 'Spend back at ' + eur(baseSpend), 'Changes one input: matched spend.', {
+            spend: baseSpend,
+          }),
+        )
+      else if (o.cost.kind === 'mapping' || o.cost.kind === 'gap')
         out.push(
           make(
             'counts',

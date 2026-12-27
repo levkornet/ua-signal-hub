@@ -80,13 +80,20 @@ The V3 business layer (`shared/v3/*`) combines the evidence engine's observation
 | `watch` | Small sample, minor reconciliation gap with unavailable cost, directional estimate without corroboration, or unresolved overlap hypothesis. No spend action is proposed. |
 | `healthy` | Stable outcomes and valid evidence. Produces no decision card. |
 
-### Consolidation and priority ordering
+### Precedence, consolidation, and priority ordering
 
-- **Consolidation:** multiple observations in the same scope (for example rising search interest, falling iOS page conversion, and elevated CPA in `ES1`) are merged into a single `BusinessDecision` with supporting `evidence[]`, `counterEvidence[]`, `observations[]`, and role-specific next steps.
-- **Transparent priority order:** decisions are ordered deterministically without hidden ML scoring or numeric scores on the Brief screen:
-  1. Critically blocked scoped efficiency metrics requiring a timely fix (`measurement_hold` on active high-impact scopes) or validated material cost/quality/funnel risks ranked by observed target gap (`max(0, spend - target * verified)`), affected verified volume, and time sensitivity.
-  2. Validated opportunities to verify (`opportunity`).
-  3. Watch items (`watch`), such as small samples or low-severity metric-unavailable notices.
-  4. Healthy scopes (`healthy`) emit no decision.
-
-<!-- TODO: Confirm the exact tier numbering and tie-breaking rules with /root once `shared/v3/business.ts` is finalized. -->
+- **Consolidation:** multiple observations in the same scope (for example rising search interest, falling iOS page conversion, and elevated cost per acquisition in `ES1`) are merged into a single `BusinessDecision` with supporting `evidence[]`, `counterEvidence[]`, `observations[]`, and role-specific next steps.
+- **Classification precedence (`classify()` in `shared/v3/business.ts`):** each scope is classified in a fixed 7-step order:
+  1. **Outcome metric on hold** (`measurement_hold`): the outcome row itself cannot be read (late, incomplete, failed validation, immature, mapping failed/unconfirmed, zero acquisitions, attribution mismatch, large count gap, or unreconciled spend), or social policy/QA governance failed (`Evidence hold`).
+  2. **Cost, volume, or quality risk** (`efficiency_risk`): readable outcomes crossed a cost, volume, or quality trigger (`riskKind`: `cost`, `volume`, `cost_and_volume`, or `quality` labelled `Quality risk`). Funnel and demand observations are attached as supporting evidence.
+  3. **Evidence on hold** (`measurement_hold`, labelled `Evidence hold`): non-outcome integrity or source hold (shared lineage, scope mismatch, conflicting discovery signals, unconfirmed event calendar, or stale/missing required feed). Optional stale estimates or observations remain notices and do not block valid decisions.
+  4. **Funnel blocker** (`funnel_blocker`): store conversion drop (`R02`) or landing quality decline (`R10`) while cost is still within its triggers.
+  5. **Opportunity to verify** (`opportunity`): demand (`R01`) or overlap (`R07`) worth a bounded test, **only when both cost and quality are readable** (`o.cost.ok && o.qualityRate.status === 'ok'`). If demand rises without readable cost and quality, it is downgraded to `watch`.
+  6. **Watch** (`watch`): minor reconciliation gap with cost withheld, small-sample spike (`R08`), creative fatigue (`R03`), market estimate divergence (`R04`), or uncorroborated overlap.
+  7. **Healthy** (`healthy`): no trigger met; emits no decision card.
+- **Transparent priority ordering:** decisions are sorted deterministically by a 4-tuple `(tier, primaryKey, secondaryKey, scope.id)` without hidden ML scoring or numeric scores on the Brief screen:
+  - **Tier 0 (`Critical hold`):** outcome metric blocked (`o.cost.level === 'hold'`) ahead of a confirmed event starting within 72 hours.
+  - **Tier 1 (`Validated risk`):** `efficiency_risk` and `funnel_blocker` decisions, ordered by largest amount above target (`gapToTarget = max(0, spend - target * verified)`) descending, then largest relative volume loss ascending.
+  - **Tier 2 (`Hold or opportunity`):** remaining holds (`measurement_hold`) and `opportunity` decisions, ordered by earliest due date, with `opportunity` before non-critical holds on the same due date.
+  - **Tier 3 (`Watch`):** `watch` items, ordered by due date.
+  - **Tie-breaker:** lexical order of `scope.id`.

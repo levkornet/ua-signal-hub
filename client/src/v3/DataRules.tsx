@@ -431,6 +431,7 @@ function Methodology() {
             A quality reading needs at least {c.minQualityCohort} mature eligible acquisitions in each period.
           </li>
           <li>A cost reading needs at least {c.minVerified} mature verified acquisitions.</li>
+          <li>A scope without its own target uses the default target cost of {eur(c.defaultTarget)}.</li>
         </ul>
         <div
           className="dr-scroll dr-fit"
@@ -459,15 +460,15 @@ function Methodology() {
       <Card title="Priority order">
         <ol className="dr-list dr-ol">
           <li>
-            A scope whose cost cannot be trusted because a needed check failed, when a quick fix is needed.
+            Critical holds: an outcome metric is blocked and a confirmed event starts within 72 hours, so the
+            fix comes first.
           </li>
           <li>
-            Confirmed cost, volume or quality risks, larger gaps to target and more affected acquisitions
-            first.
+            Confirmed cost, volume and quality risks and funnel blockers, ordered by the amount above target
+            cost, then by lost verified acquisitions.
           </li>
-          <li>Funnel blockers where a specific step changed.</li>
-          <li>Opportunities to verify, only when no risk applies to the same scope.</li>
-          <li>Watch items and healthy scopes, which create no decision.</li>
+          <li>Other holds and opportunities to verify, ordered by due date.</li>
+          <li>Watch items. Healthy scopes create no decision.</li>
         </ol>
         <p className="dr-muted">Order reflects urgency and confidence. It is not expected lift.</p>
       </Card>

@@ -216,7 +216,17 @@
   color: var(--v3-muted);
 }
 .dp-trend > div {
-  grid-template-columns: minmax(110px, 1fr) 1fr 65px;
+  grid-template-columns: minmax(138px, 1fr) 1fr 65px;
+}
+.dp-trend [data-matched='false'] i {
+  background: var(--v3-muted);
+}
+.dp-extra {
+  border-top: 1px solid var(--v3-line);
+}
+.dp-panel .dp-comparison {
+  font-weight: 400;
+  margin-top: 4px;
 }
 .dp-trend i {
   display: block;

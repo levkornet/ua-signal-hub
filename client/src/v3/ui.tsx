@@ -23,7 +23,9 @@
 // Sheet       <Sheet open onClose label header? footer? testid>body</Sheet>  right drawer on desktop,
 //             full screen under 720px; focus trap, Escape closes, focus returns to the opener. Body scrolls,
 //             footer stays pinned below it. `header` is free content (chip, scope, title); a close button is
-//             always rendered (data-testid="panel-close" unless closeTestid is given).
+//             always rendered (data-testid="panel-close" unless closeTestid is given). Elements marked
+//             data-sheet-companion (e.g. the guided replay card) join the focus trap, and Escape pressed inside
+//             them is left to them.
 // Toast       <Toast message />  short visual toast (data-testid="toast"); the live region lives in App3.
 // Formatting  euro(n), num(n), pct(n), signed(n, unit)  null -> 'N/A'.
 import { AlertTriangle, CheckCircle2, Circle, Info, X } from 'lucide-react'
@@ -422,29 +424,30 @@ export function Sheet({
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
+      const inCompanion = (e.target as Element | null)?.closest?.('[data-sheet-companion]')
       if (e.key === 'Escape') {
+        // Escape inside a companion (e.g. the guided replay card) belongs to that companion.
+        if (inCompanion) return
         e.stopPropagation()
         closeRef.current()
         return
       }
       if (e.key !== 'Tab' || !node) return
-      const items = [...node.querySelectorAll<HTMLElement>(focusable)].filter(
-        (el) => el.offsetParent !== null,
-      )
+      const companions = [...document.querySelectorAll<HTMLElement>('[data-sheet-companion]')]
+      const items = [node, ...companions]
+        .flatMap((root) => [...root.querySelectorAll<HTMLElement>(focusable)])
+        .filter((el) => el.offsetParent !== null)
       if (!items.length) {
         e.preventDefault()
         node.focus()
         return
       }
-      const a = items[0]
-      const z = items[items.length - 1]
-      if (e.shiftKey && (document.activeElement === a || document.activeElement === node)) {
-        e.preventDefault()
-        z.focus()
-      } else if (!e.shiftKey && document.activeElement === z) {
-        e.preventDefault()
-        a.focus()
-      }
+      const at = items.indexOf(document.activeElement as HTMLElement)
+      const last = items.length - 1
+      e.preventDefault()
+      // One combined order: the sheet first, then any companions, wrapping at both ends.
+      if (at < 0) items[e.shiftKey ? last : 0].focus()
+      else items[(at + (e.shiftKey ? last : 1)) % items.length].focus()
     }
     document.addEventListener('keydown', onKey, true)
     return () => {

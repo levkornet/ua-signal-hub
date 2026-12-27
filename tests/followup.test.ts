@@ -264,3 +264,42 @@ test('F09 · zero and missing denominators give null, never 0 or Infinity', () =
       a.ok(v === null || Number.isFinite(v))
   }
 })
+
+test('F10 · computed decisions: atSave from decision.current, expected verdicts, what-if moves evidence', async () => {
+  const { evidenceChanged } = await import('../shared/v3')
+  const all = buildBrief({
+    ...initial3,
+    filters: { ...initial3.filters, market: 'All', product: 'All', role: 'All' },
+  })
+  const want: Record<string, string> = {
+    ES1: 'improved',
+    ES2: 'improved',
+    ES3: 'blocked',
+    UK1: 'worsened',
+    UK2: 'inconclusive',
+    UK3: 'inconclusive',
+    DE1: 'inconclusive',
+  }
+  let rs: DecisionRecord[] = []
+  const seen: Record<string, string> = {}
+  for (const dec of all.decisions) {
+    rs = saveRecord(rs, dec, {}, { snapshotId: all.snapshotId, asOf: dec.asOf, lens: 'All' })
+    const r = rs.find((x) => x.id === dec.id)!
+    a.deepEqual(r.atSave, dec.current)
+    for (const rep of reportsFor(r)) seen[r.scopeId] = measure(r, rep).verdict
+  }
+  a.deepEqual(seen, want)
+  a.equal(
+    measure(rs.find((r) => r.scopeId === 'UK3')!, live('UK3')).reason,
+    'Too few mature acquisitions to read a change: 16 of 50 needed.',
+  )
+  const d1 = buildBrief(initial3).decisions[0]
+  const r1 = saveRecord([], d1, {}, { snapshotId: 'T', asOf: d1.asOf, lens: 'Sports' })[0]
+  const tweaked = buildBrief({ ...initial3, tweaks: { ES1: { downloads: 400 } } }).decisions.find(
+    (x) => x.id === d1.id,
+  )
+  a.ok(tweaked, 'ES1 still a decision after the what-if')
+  a.notEqual(tweaked!.evidenceVersion, d1.evidenceVersion)
+  a.ok(evidenceChanged(r1, tweaked!))
+  a.ok(!evidenceChanged(r1, d1))
+})

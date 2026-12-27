@@ -77,9 +77,16 @@ export function Tour3() {
   const top = model.top[0] ?? null
   if (step === 0 && top) first.current = top
   const lead = first.current ?? top
-  const preset: WhatIfPreset | null = lead?.whatIfs[0] ?? null
-  const hold = holdOf(model)
-  const holdPreset = hold?.whatIfs.find((w) => 'mapping' in w.knobs) ?? hold?.whatIfs[0] ?? null
+  // Prefer a what-if that moves the cost itself, so the change is visible in the numbers.
+  const preset: WhatIfPreset | null =
+    lead?.whatIfs.find((w) => w.id.endsWith('spend')) ?? lead?.whatIfs[0] ?? null
+  // Pinned while on the step, so the card still shows the scope after a fix clears the hold.
+  const holdRef = useRef<BusinessDecision | null>(null)
+  if (step !== 3) holdRef.current = null
+  else if (!holdRef.current) holdRef.current = holdOf(model)
+  const hold = holdRef.current
+  const countsPreset = hold?.whatIfs.find((w) => w.id.endsWith('counts')) ?? null
+  const holdPreset = hold?.whatIfs.find((w) => w.id.endsWith('fixed')) ?? hold?.whatIfs[0] ?? null
 
   const exit = () => {
     setTour(null)
@@ -87,7 +94,10 @@ export function Tour3() {
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.u-sheet-root')) exit()
+      if (e.key !== 'Escape') return
+      const inCard = !!ref.current && e.target instanceof Node && ref.current.contains(e.target)
+      // With the decision panel open, Escape closes the panel unless focus is in this card.
+      if (inCard || !document.querySelector('.u-sheet-root')) exit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -170,8 +180,8 @@ export function Tour3() {
       hold && holdPreset && scopeId ? (
         <>
           <p>
-            {hold.scope.label} is on hold. Fixing the count alone is not enough; the mapping check must pass
-            too.
+            {hold.scope.label} starts on hold. Fixing the count alone is not enough; the mapping check must
+            pass too.
           </p>
           <div className="dr-tour-result" data-testid="tour-hold">
             {before?.scopeId === scopeId && <span>Before: {before.text}</span>}
@@ -180,13 +190,15 @@ export function Tour3() {
             </span>
           </div>
           <div className="dr-actions">
-            {'mapping' in holdPreset.knobs && (
+            {(countsPreset || 'mapping' in holdPreset.knobs) && (
               <Button
                 size="sm"
                 data-testid="tour-count-only"
                 onClick={() => {
                   if (!before) setBefore({ scopeId, text: now })
-                  v.whatIf(holdPreset.case, without(holdPreset.knobs, 'mapping'))
+                  if (countsPreset)
+                    v.whatIf(countsPreset.case, countsPreset.knobs as Knobs, countsPreset.clock)
+                  else v.whatIf(holdPreset.case, without(holdPreset.knobs, 'mapping'))
                   setTried(['count'])
                 }}
               >
@@ -218,6 +230,7 @@ export function Tour3() {
       aria-modal="false"
       aria-labelledby="dr-tour-title"
       data-testid="tour-card"
+      data-sheet-companion=""
       ref={ref}
       tabIndex={-1}
     >

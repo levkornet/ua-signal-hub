@@ -1,9 +1,10 @@
 // Morning brief: three business tiles for one scope and at most three decisions. Nothing else.
 import type { BusinessDecision, Kpi, ScopeKpis } from '@shared/v3'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, FlaskConical, RotateCcw } from 'lucide-react'
 import { useV3 } from './ctx'
 import { PageHeader } from './Shell'
 import {
+  Button,
   Card,
   Chip,
   Empty,
@@ -106,6 +107,9 @@ function ScopedTiles({ scopes, order }: { scopes: ScopeKpis[]; order: string[] }
 function TopDecision({ d, showScope }: { d: BusinessDecision; showScope: boolean }) {
   const { openDecision } = useV3()
   const impact = d.observedBusinessImpact
+  // When the tiles above already describe this scope's cost, the card does not repeat it.
+  const showImpact =
+    impact.measure !== 'none' && !!impact.value && (showScope || !impact.measure.startsWith('cpa'))
   return (
     <Card
       as="article"
@@ -119,7 +123,7 @@ function TopDecision({ d, showScope }: { d: BusinessDecision; showScope: boolean
         <Chip tone={d.tone}>{d.label}</Chip>
         <span className="br-top-scope">
           {showScope ? d.scope.label : null}
-          {showScope && impact.measure !== 'none' && impact.value ? ' · ' : null}
+          {showScope && showImpact ? ' · ' : null}
           {impact.measure !== 'none' && impact.value ? (
             <span className="br-impact">{impact.value}</span>
           ) : null}
@@ -162,7 +166,7 @@ function TopDecision({ d, showScope }: { d: BusinessDecision; showScope: boolean
 const lower = (s: string) => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 
 function rowLine(d: BusinessDecision, local: boolean) {
-  const bits = d.chips.slice(0, 2).map((c) => c.label + ' ' + c.change)
+  const bits = d.chips.slice(0, local ? 2 : 1).map((c) => c.label + ' ' + c.change)
   return [local ? d.scope.path : d.scope.label, ...(bits.length ? bits : [d.summary])].join(' · ')
 }
 
@@ -192,7 +196,7 @@ function DecisionRow({ d, local }: { d: BusinessDecision; local: boolean }) {
 }
 
 export function Brief() {
-  const { model, settings, go } = useV3()
+  const { model, settings, go, resetWhatIfs } = useV3()
   const f = settings.filters
   const focus = model.focus
   const single = model.scopes.length === 1 && focus?.scope.id === model.scopes[0].scope.id
@@ -203,13 +207,23 @@ export function Brief() {
       : [
           f.market === 'All' ? 'All markets' : f.market,
           f.product === 'All' ? 'All products' : f.product,
-          'Each scope shown separately',
         ].join(' / ')
   const [top, ...rest] = model.top
   const more = model.decisions.length
   return (
     <div className="br" data-testid="brief-main">
       <PageHeader title="Morning brief" scope={scopeLine} />
+      {model.modified ? (
+        <div className="br-modified" data-testid="brief-modified" role="status">
+          <FlaskConical size={16} aria-hidden />
+          <span>
+            <strong>What-if applied.</strong> Inputs changed, results recomputed.
+          </span>
+          <Button variant="ghost" size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={resetWhatIfs}>
+            Reset
+          </Button>
+        </div>
+      ) : null}
       <section aria-labelledby="br-perf" className="br-perf">
         <h2 id="br-perf" className={'br-eyebrow' + (scoped ? ' br-eyebrow-scoped' : '')}>
           {scoped ? <span className="br-eyebrow-lead">Cost / acquisition by scope. </span> : null}

@@ -1149,3 +1149,36 @@ body:has(.v3) {
     white-space: normal;
   }
 }
+.br-modified {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -6px 0 16px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--v3-accent-bg);
+  border-radius: var(--v3-radius-sm);
+  background: var(--v3-accent-bg);
+  color: var(--v3-ink);
+  font-size: var(--v3-t13);
+}
+.br-modified > svg {
+  flex: none;
+  color: var(--v3-accent);
+}
+.br-modified > span {
+  flex: 1;
+  min-width: 0;
+}
+.br-modified strong {
+  font-weight: 650;
+}
+@media (max-width: 720px) {
+  .br-modified {
+    margin: 0 0 10px;
+  }
+}
+/* While a sheet is open the toast moves to the top so it never covers the sheet's footer actions. */
+body:has(.u-sheet-root) .u-toast {
+  top: 16px;
+  bottom: auto;
+}

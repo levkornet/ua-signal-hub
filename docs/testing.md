@@ -21,7 +21,7 @@ Runs strict TypeScript checking across `shared/`, `client/`, and `tests/` with `
 
 ### 2. Logic tests
 
-Run the full logic suite:
+Run the full logic suite (7 test files, 118 tests total):
 
 ```bash
 npm test
@@ -39,29 +39,27 @@ npx tsx --test tests/followup.test.ts
 npx tsx --test tests/adapter.test.ts
 ```
 
-<!-- TODO: Confirm with /root whether `npm test` in `package.json` includes all 7 test files (`domain`, `workflow`, `story`, `business`, `records`, `followup`, `adapter`) once V3 wiring is complete. -->
-
 ### 3. Browser suite (Playwright)
 
-```bash
-node tests/browser-v3.mjs
-```
-
-And for V2 regression checks (rule workbench):
+Run the V3 browser suite (`tests/browser-v3.mjs`):
 
 ```bash
 npm run test:browser
 ```
 
-<!-- TODO: Confirm exact npm script name (e.g. `test:browser:v3` or `test:browser`) with /root and `browser_test_engineer` once finalized. -->
+Run the V2 regression browser suite (`tests/browser.mjs`, rule workbench):
+
+```bash
+npm run test:browser:v2
+```
 
 ### 4. Information-density check
 
 ```bash
-node tests/density.mjs
+npm run test:density
 ```
 
-Checks the Brief screen against the text-budget and viewport gates (around 110 visible words in main content at `1440x900` excluding navigation, numbers, and dates; no card explanation over 20 words; key KPIs and primary decision visible above the fold at `1280x720` and `390x844`).
+Runs `tests/density.mjs`, checking the Brief screen against the text-budget and viewport gates (around 110 visible words in main content at `1440x900` excluding navigation, numbers, and dates; no card explanation over 20 words; key KPIs and primary decision visible above the fold at `1280x720` and `390x844`).
 
 ### 5. Offline production build
 

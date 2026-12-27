@@ -64,6 +64,15 @@ export function costState(b: SourceRow<'bi'>, cfg: Config): CostState {
           : 'Mapping check failed'
         : 'Mapping check not confirmed',
     )
+  // A paid cohort with outcomes and no spend is a reconciliation question, never a free acquisition.
+  if (b.reconciled_spend === null || b.reconciled_spend <= 0)
+    return fail(
+      'spend',
+      'hold',
+      b.reconciled_spend === null
+        ? 'Spend is not reconciled'
+        : 'No matched spend recorded for this paid cohort',
+    )
   if (!b.canonical_count) return fail('zero', 'hold', 'No verified acquisitions to divide by')
   if (b.attribution_model !== 'Verified last touch' || b.window_days !== 7)
     return fail('attribution', 'hold', 'Attribution window does not match')
@@ -75,7 +84,7 @@ export function costState(b: SourceRow<'bi'>, cfg: Config): CostState {
   }
   if (b.canonical_count < cfg.minVerified)
     return fail('small', 'watch', 'Too few mature acquisitions (' + b.canonical_count + ')')
-  if (b.reconciled_spend === null) return fail('spend', 'hold', 'Spend is not reconciled')
+
   return { ok: true, kind: 'ok', level: 'ok', reason: '' }
 }
 const acquisitionsOK = (s: CostState) =>
@@ -278,7 +287,7 @@ export function outcomeFor(h: History, day: string, scope: ScopeRef, cfg: Config
   )
   const qs = qualityState(q, cfg)
   const rateOf = (row: QualityRow | undefined) =>
-    row && row.mature ? pct(row.completed, row.eligible) : null
+    row && qualityState(row, cfg).ok ? pct(row.completed, row.eligible) : null
   const qValue = qs.ok ? rateOf(q) : null
   const qEligible = sum(qRefs.map((r) => r.q!.eligible))
   const qBase =

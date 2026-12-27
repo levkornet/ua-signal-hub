@@ -322,6 +322,19 @@ export function measure(record: DecisionRecord, report: FollowUpReport): Measure
     refName +
     ' ' +
     eur(refCost)
+  if (volume < THRESHOLDS.minVolume)
+    return {
+      ...head,
+      verdict: 'inconclusive',
+      reason: 'Too few mature acquisitions to read a change: ' + int(volume) + ' of 50 needed.',
+      after,
+      control,
+      volume,
+      qualityState: 'unknown',
+      confidence: 'low',
+      limitations: [...limitations, 'Volume is below the agreed minimum of 50 mature verified acquisitions.'],
+      formula: costFormula + '.',
+    }
   if (!finite(refCost) || refCost <= 0)
     return {
       ...head,

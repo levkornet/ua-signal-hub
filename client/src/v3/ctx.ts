@@ -8,10 +8,11 @@ export interface V3 {
   /** Recomputed from settings on every change. Never cached across what-ifs. */
   model: BriefModel
   settings: Settings
+  /** Sports -> Spain/Sports, Gaming -> All/Gaming, others -> All/All, unless market or product was changed by hand this session. */
   setLens: (lens: Lens) => void
   setMarket: (market: 'All' | Market) => void
   setProduct: (product: 'All' | Product) => void
-  /** Back to the operator default lens and filters. Does not touch saved decisions. */
+  /** Back to the whole-team view (All lens, all markets, all products). Does not touch saved decisions. */
   clearFilters: () => void
   setScenario: (mode: Mode) => void
   setClock: (clock: number) => void

@@ -45,6 +45,8 @@ export function App3({ store }: { store: Store3 }) {
 
   // Persist. During the guided replay nothing is written.
   const recoverNext = useRef(false)
+  /** True once market or product was changed by hand this session; lens changes then keep them. */
+  const touchedFilters = useRef(false)
   const lastSaveError = useRef('')
   const announceRef = useRef<(m: string) => void>(() => undefined)
   const latest = useRef<Persisted3>({ version: 3, settings, records, followUps })
@@ -123,11 +125,28 @@ export function App3({ store }: { store: Store3 }) {
   const value: V3 = {
     model,
     settings,
-    setLens: (role: Lens) => patchFilters({ role }),
-    setMarket: (market: 'All' | Market) => patchFilters({ market }),
-    setProduct: (product: 'All' | Product) => patchFilters({ product }),
-    clearFilters: () =>
-      setSettings((s) => ({ ...s, filters: { ...s.filters, market: 'All', product: 'All', role: 'All' } })),
+    setLens: (role: Lens) =>
+      patchFilters(
+        touchedFilters.current
+          ? { role }
+          : role === 'Sports'
+            ? { role, market: 'Spain', product: 'Sports' }
+            : role === 'Gaming'
+              ? { role, market: 'All', product: 'Gaming' }
+              : { role, market: 'All', product: 'All' },
+      ),
+    setMarket: (market: 'All' | Market) => {
+      touchedFilters.current = true
+      patchFilters({ market })
+    },
+    setProduct: (product: 'All' | Product) => {
+      touchedFilters.current = true
+      patchFilters({ product })
+    },
+    clearFilters: () => {
+      touchedFilters.current = false
+      setSettings((s) => ({ ...s, filters: { ...s.filters, market: 'All', product: 'All', role: 'All' } }))
+    },
     // Regression scenarios cover single cases in any market, so they open on the whole-team view.
     setScenario: (mode: Mode) =>
       setSettings((s) => ({

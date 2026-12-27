@@ -221,12 +221,13 @@ function TrendCard({
             <path d={pathD} className="ex-spark-line" />
             {coords.map((c, i) => {
               const isLast = i === coords.length - 1
+              if (!isLast && c.matched === false) return null
               return (
                 <circle
                   key={c.day}
                   cx={c.x}
                   cy={c.y}
-                  r={isLast ? 3.5 : c.matched === false ? 1.8 : 2.2}
+                  r={isLast ? 3.5 : 2.2}
                   className={isLast ? 'ex-spark-dot-last' : 'ex-spark-dot'}
                 />
               )
@@ -246,7 +247,6 @@ function TrendCard({
 
 function FunnelRow({ stage }: { stage: FunnelStage }) {
   const hasValues = stage.value !== null && stage.baseline !== null
-  const isRateOnly = stage.key === 'quality' && stage.rate !== null
   const maxVal = hasValues ? Math.max(stage.value as number, stage.baseline as number, 1) : 1
   const currentPct = hasValues ? Math.min(100, ((stage.value as number) / maxVal) * 100) : 0
   const basePct = hasValues ? Math.min(100, ((stage.baseline as number) / maxVal) * 100) : 0
@@ -267,13 +267,9 @@ function FunnelRow({ stage }: { stage: FunnelStage }) {
           <span className="ex-funnel-note">{stage.note}</span>
         </div>
         <div className="ex-funnel-numbers">
-          <span className="ex-funnel-val">
-            {stage.value === null ? 'N/A' : isRateOnly ? fmtRate(stage.value) : num(Math.round(stage.value))}
-          </span>
+          <span className="ex-funnel-val">{stage.value === null ? 'N/A' : num(Math.round(stage.value))}</span>
           {stage.baseline !== null && (
-            <span className="ex-funnel-base">
-              vs {isRateOnly ? fmtRate(stage.baseline) : num(Math.round(stage.baseline))}
-            </span>
+            <span className="ex-funnel-base">vs {num(Math.round(stage.baseline))}</span>
           )}
         </div>
       </div>
@@ -423,7 +419,7 @@ export function Explore() {
       points: { day: string; value: N; matched: boolean }[]
     }[] = []
     for (const item of [...activeDecision.evidence, ...activeDecision.counterEvidence]) {
-      if (!item.metric || seen.has(item.metric)) continue
+      if (!item.metric || item.metric.startsWith('kpi:') || seen.has(item.metric)) continue
       seen.add(item.metric)
       const pts = trendFor(settings, activeScope.scope.id, item.metric)
       result.push({
@@ -445,13 +441,23 @@ export function Explore() {
     const count = model.scopes.length
     const noun = count === 1 ? 'scope' : 'scopes'
     if (!isFilteredByHeader) {
+      if (model.lens !== 'All') {
+        return `Showing ${count} ${noun} for ${model.lensLabel} across all markets.`
+      }
       return `Showing ${count} ${noun} across all markets and products.`
     }
     const parts: string[] = []
     if (settings.filters.market !== 'All') parts.push(settings.filters.market)
     if (settings.filters.product !== 'All') parts.push(settings.filters.product)
     return `Showing ${count} ${noun} in ${parts.join(' · ')}.`
-  }, [model.scopes.length, isFilteredByHeader, settings.filters.market, settings.filters.product])
+  }, [
+    model.scopes.length,
+    model.lens,
+    model.lensLabel,
+    isFilteredByHeader,
+    settings.filters.market,
+    settings.filters.product,
+  ])
 
   function handleShowAllMarkets() {
     setMarket('All')

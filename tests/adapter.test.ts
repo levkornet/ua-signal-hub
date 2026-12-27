@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { buildBrief, initial3 } from '../shared/v3'
 import {
   MAX_IMPORT_BYTES,
   SAMPLE_FORMAT,
@@ -462,4 +463,40 @@ test('rejects IPv4 addresses in string values', () => {
   const res = validateSampleFile(raw)
   assert.equal(res.ok, false)
   if (!res.ok) assert.ok(res.errors.some((e) => /IP address/i.test(e.message)))
+})
+
+test('end-to-end import: changing ES3 in sample file recomputes buildBrief for ES3 only and restores cost €36', () => {
+  const before = buildBrief(initial3)
+  const beforeES1 = before.scopes.find((s) => s.scope.id === 'ES1')!
+  const beforeES2 = before.scopes.find((s) => s.scope.id === 'ES2')!
+  const beforeES3 = before.scopes.find((s) => s.scope.id === 'ES3')!
+  assert.equal(beforeES3.disposition, 'measurement_hold')
+  assert.equal(beforeES3.cpa.value, null)
+
+  // Import a single edited ES3 row with matched_count = 100 and mapping_check = 'PASS'
+  const edited = JSON.parse(sampleFile()) as SampleFile
+  const es3 = edited.rows.find((r) => r.scope_id === 'ES3')!
+  edited.rows = [{ ...es3, matched_count: 100, mapping_check: 'PASS' }]
+
+  const validated = validateSampleFile(JSON.stringify(edited))
+  assert.equal(validated.ok, true)
+  if (!validated.ok) return
+
+  const tweaks = toKnobs(validated.rows)
+  const after = buildBrief({ ...initial3, tweaks })
+  const afterES1 = after.scopes.find((s) => s.scope.id === 'ES1')!
+  const afterES2 = after.scopes.find((s) => s.scope.id === 'ES2')!
+  const afterES3 = after.scopes.find((s) => s.scope.id === 'ES3')!
+
+  // ES3 hold clears and cost €36 is restored
+  assert.equal(afterES3.cpa.status, 'ok')
+  assert.equal(afterES3.cpa.value, 36)
+  assert.equal(afterES3.disposition, 'healthy')
+  assert.equal(afterES3.decisionId, null)
+
+  // Unchanged scopes remain identical
+  assert.equal(afterES1.disposition, beforeES1.disposition)
+  assert.equal(afterES1.cpa.value, beforeES1.cpa.value)
+  assert.equal(afterES2.disposition, beforeES2.disposition)
+  assert.equal(afterES2.cpa.value, beforeES2.cpa.value)
 })

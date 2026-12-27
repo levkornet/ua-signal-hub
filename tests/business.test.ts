@@ -4,7 +4,16 @@ import { calculateSignals, consolidate } from '../shared/engine'
 import { getSnapshot } from '../shared/fixtures'
 import { compatible, cpqe } from '../shared/metrics'
 import { defaults, END, roles, type Case, type Knobs, type Settings } from '../shared/schema'
-import { buildBrief, defaultConfig, initial3, type BriefModel, type Config, type Kpi } from '../shared/v3'
+import {
+  buildBrief,
+  defaultConfig,
+  initial3,
+  trendFor,
+  factRows,
+  type BriefModel,
+  type Config,
+  type Kpi,
+} from '../shared/v3'
 
 // Exercise the same entry point as the interface, never the preset buttons or their copy.
 const read = (mode: Settings['mode'], tweaks: Settings['tweaks'] = {}, config = defaultConfig, clock = 8) =>
@@ -482,4 +491,224 @@ test('Threshold · minimum verified count gates cost even when mapping passes', 
   const stricter = scope(pack(inputs, { minVerified: 21 }), 'UK1')
   unavailable(stricter.cpa)
   a.notEqual(stricter.disposition, 'efficiency_risk')
+})
+
+test('Priority · a blocked outcome before a confirmed event outranks the largest cash gap', () => {
+  const m = pack({ ES2: { mapping: 'FAIL', spend: 12480, qualityDone: 3 } })
+  const d = decision(m, 'ES2')
+  a.equal(d.businessDisposition, 'measurement_hold')
+  a.equal(d.ownerRole, 'Measurement')
+  a.equal(d.priority.tier, 0)
+  a.equal(d.deadline.date, '2027-01-16')
+  a.deepEqual(
+    m.top.map((x) => x.scope.id),
+    ['ES2', 'UK1', 'ES1'],
+  )
+  a.equal(d.riskKind, null)
+  unavailable(scope(m, 'ES2').cpa)
+})
+
+test('Priority · observed gap orders risks; the event, routine fix and watches have distinct deadlines', () => {
+  const m = pack()
+  a.deepEqual(
+    m.decisions.map((d) => [d.scope.id, d.priority.tier, d.deadline.date]),
+    [
+      ['UK1', 1, '2027-01-16'],
+      ['ES1', 1, '2027-01-16'],
+      ['DE1', 1, '2027-01-17'],
+      ['ES2', 2, '2027-01-16'],
+      ['ES3', 2, '2027-01-17'],
+      ['UK2', 3, '2027-01-23'],
+      ['UK3', 3, '2027-01-23'],
+    ],
+  )
+  const smaller = pack({ UK1: { spend: 5100 } })
+  a.equal(smaller.top[0].scope.id, 'ES1')
+  a.equal(smaller.top[1].scope.id, 'UK1')
+})
+
+test('Lens · filter to owned scopes, never change the underlying decisions or leak another product', () => {
+  const all = pack()
+  for (const role of roles) {
+    const m = buildBrief({ ...initial3, filters: { ...defaults, role } })
+    const expected = all.scopes.filter(
+      (s) => !['Sports', 'Gaming'].includes(role) || s.scope.product === role,
+    )
+    a.deepEqual(m.scopes, expected)
+    const retained = all.decisions.filter((d) => expected.some((s) => s.scope.id === d.scope.id))
+    a.deepEqual(
+      m.decisions.map((d) => d.id),
+      retained.map((d) => d.id),
+    )
+    for (const d of m.decisions) a.equal(d.myNextAction, d.actions[role])
+    a.ok(m.health.items.every((i) => expected.some((s) => s.scope.label === i.scope)))
+  }
+  const empty = buildBrief({ ...initial3, filters: { ...initial3.filters, role: 'Gaming' } })
+  a.deepEqual(empty.scopes, [])
+  a.deepEqual(empty.decisions, [])
+  a.equal(empty.focus, null)
+  a.deepEqual(empty.health.items, [])
+})
+
+test('Precedence · policy failure blocks a test despite high independently readable cost', () => {
+  const m = pack({ ES2: { policy: 'FAIL', spend: 12480 } })
+  const d = decision(m, 'ES2')
+  a.equal(d.businessDisposition, 'measurement_hold')
+  a.equal(d.label, 'Evidence hold')
+  a.equal(d.testAvailable, false)
+  a.equal(scope(m, 'ES2').cpa.value, 80)
+  a.match(d.summary, /policy/i)
+})
+
+test('Precedence · evidence-only holds do not contradict readable cost in the deadline', () => {
+  for (const knobs of [{ stale: true }, { independent: false }, { calendar: 'Cancelled' }] as const) {
+    const m = pack({ ES2: knobs })
+    const d = decision(m, 'ES2')
+    a.equal(d.businessDisposition, 'measurement_hold')
+    a.equal(d.label, 'Evidence hold')
+    a.equal(scope(m, 'ES2').cpa.value, 37.5)
+    a.ok(d.blocked.some((b) => /demand|opportunity/i.test(b.conclusion)))
+    a.doesNotMatch(d.deadline.reason, /cost.*(?:unreadable|unavailable|cannot be read)/i)
+  }
+})
+
+test('Precedence · independent cost risk wins but the failed demand dependency stays visible', () => {
+  for (const knobs of [{ stale: true }, { independent: false }]) {
+    const m = pack({ ES2: { ...knobs, spend: 12480 } })
+    const d = decision(m, 'ES2')
+    a.equal(d.businessDisposition, 'efficiency_risk')
+    a.equal(d.riskKind, 'cost')
+    a.equal(d.observedBusinessImpact.gapToTarget, 5460)
+    a.ok(
+      d.blocked.some((b) => /demand|opportunity|discovery/i.test(b.conclusion)),
+      JSON.stringify(knobs),
+    )
+  }
+})
+
+test('Precedence · verified quality loss remains measurable during a small reconciliation gap', () => {
+  const m = pack({ ES2: { qualityDone: 3, aligned: 151 } })
+  const d = decision(m, 'ES2')
+  unavailable(scope(m, 'ES2').cpa)
+  a.equal(scope(m, 'ES2').quality.value, 2)
+  a.equal(d.riskKind, 'quality')
+  a.equal(d.observedBusinessImpact.measure, 'quality_vs_baseline')
+  a.equal(d.observedBusinessImpact.gapToTarget, null)
+  a.doesNotMatch(d.summary, /low cost/i)
+})
+
+test('Demand · watch instead of opportunity when cost or mature quality cannot be confirmed', () => {
+  for (const knobs of [{ qualityMature: false }, { aligned: 151 }, { qualityBase: 20 }]) {
+    const d = decision(pack({ ES2: knobs }), 'ES2')
+    a.equal(d.businessDisposition, 'watch')
+    a.equal(d.testAvailable, false)
+    a.match(d.title, /demand/i)
+    a.match(d.title + ' ' + d.summary, /not verified|unverified/i)
+    a.ok(d.observations.some((o) => o.rule === 'R01'))
+    a.ok(d.dependencies.some((x) => x.state === 'unknown'))
+  }
+})
+
+test('Trend · thin quality cohorts cannot leak a percentage through the sparkline or drill-down', () => {
+  const m = pack({ ES2: { qualityBase: 20 } })
+  for (const id of ['ES2', 'UK3'] as const) {
+    const s = scope(m, id)
+    unavailable(s.quality)
+    a.equal(s.funnel.find((f) => f.key === 'quality')?.rate, null)
+    const daily = trendFor(m.settings, id, 'kpi:quality')
+    a.equal(daily.at(-1)?.value, null)
+    a.equal(s.quality.trend.at(-1)?.value, null)
+    a.deepEqual(
+      s.quality.trend.slice(-5),
+      daily.filter((p) => p.matched).map(({ day, value }) => ({ day, value })),
+    )
+  }
+})
+
+test('Provenance · baseline rows use four prior Fridays, same scope and the correct cohort', () => {
+  const m = pack()
+  const expected = ['2027-01-08', '2027-01-01', '2026-12-25', '2026-12-18']
+  const s = scope(m, 'ES1')
+  for (const k of [s.cpa, s.acquisitions, s.spend, s.quality]) {
+    const rows = factRows(m.settings, k.provenance.baselineIds)
+    a.deepEqual(
+      rows.map((x) => x.report_date),
+      expected,
+    )
+    a.ok(rows.every((x) => x.scenario_id === 'ES1'))
+    if (k.key === 'quality') {
+      a.equal(rows[0].cohort_date, '2027-01-01')
+      a.ok(rows.every((x) => x.lineage === 'quality' && x.mature === true))
+    } else a.ok(rows.every((x) => x.feed === 'bi'))
+  }
+})
+
+test('Spend · a paid cohort with no recorded spend is not a free acquisition opportunity', () => {
+  const m = pack({ ES2: { spend: 0 } })
+  const d = decision(m, 'ES2')
+  unavailable(scope(m, 'ES2').cpa)
+  a.match(scope(m, 'ES2').cpa.reason, /spend/i)
+  a.equal(d.businessDisposition, 'measurement_hold')
+  a.equal(d.observedBusinessImpact.gapToTarget, null)
+  a.equal(d.testAvailable, false)
+  a.ok(d.summary.trim().split(/\s+/).length <= 20, d.summary)
+  a.ok(!d.whatIfs.some((p) => /mapping/i.test(p.label)))
+})
+
+test('Volume · a fall from 150 to 15 mature acquisitions can warn on volume, not exact cost', () => {
+  const m = pack({ ES2: { events: 15, aligned: 15 } })
+  const d = decision(m, 'ES2')
+  unavailable(scope(m, 'ES2').cpa)
+  a.equal(d.baseline.acquisitions, 150)
+  a.equal(d.current.acquisitions, 15)
+  a.equal(d.riskKind, 'volume')
+  a.equal(d.observedBusinessImpact.measure, 'volume_vs_baseline')
+  a.equal(d.observedBusinessImpact.gapToTarget, null)
+  a.equal(d.testAvailable, false)
+})
+
+test('Volume · 12 to 10 on an already sparse baseline is not a validated loss', () => {
+  const m = pack({ UK3: { events: 10, aligned: 10 } })
+  const d = decision(m, 'UK3')
+  a.equal(d.baseline.acquisitions, 12)
+  a.equal(d.current.acquisitions, 10)
+  a.equal(d.businessDisposition, 'watch')
+  a.equal(d.riskKind, null)
+  a.equal(d.testAvailable, false)
+})
+
+test('Narrative · higher spend with a 20% acquisition gain is not flat volume', () => {
+  const d = decision(pack({ ES2: { spend: 12480, events: 180, aligned: 180 } }), 'ES2')
+  a.equal(d.observedBusinessImpact.driver, 'spend')
+  const cost = d.evidence.find((e) => e.metric === 'kpi:cpa')
+  a.ok(cost)
+  a.doesNotMatch(cost.note, /outcomes did not|outcomes fell|flat (volume|outcomes)/i)
+})
+
+test('Narrative · if both spend and volume fall, neither is steady', () => {
+  const d = decision(pack({ ES2: { spend: 4500, events: 75, aligned: 75 } }), 'ES2')
+  a.equal(d.observedBusinessImpact.driver, 'outcomes')
+  const cost = d.evidence.find((e) => e.metric === 'kpi:cpa')
+  a.ok(cost)
+  a.doesNotMatch([cost.note, d.title, d.handoff].join(' '), /steady spend|spend (?:rose|up)|flat spend/i)
+})
+
+test('Copy · three chips and word limits hold for every scenario and offered what-if', () => {
+  const count = (s: string) => s.trim().split(/\s+/).filter(Boolean).length
+  for (const m of [pack(), read('meeting'), probe('C2'), probe('F2'), probe('H2')]) {
+    for (const base of m.decisions) {
+      const variants = base.whatIfs.flatMap((p) => {
+        const simulated = read(m.settings.mode, { [p.case]: p.knobs }, defaultConfig, p.clock ?? 8)
+        return simulated.decisions.filter((d) => d.scope.id === p.case)
+      })
+      for (const d of [base, ...variants]) {
+        a.equal(d.chips.length, 3, d.id)
+        a.equal(new Set(d.chips.map((c) => c.id)).size, 3)
+        a.ok(count(d.title) > 0 && count(d.title) <= 9, d.title)
+        a.ok(count(d.summary) > 0 && count(d.summary) <= 20, d.summary)
+        for (const action of Object.values(d.actions)) a.ok(count(action) > 0 && count(action) <= 20, action)
+        a.ok(count(d.handoff) >= 40 && count(d.handoff) <= 80, d.handoff)
+      }
+    }
+  }
 })

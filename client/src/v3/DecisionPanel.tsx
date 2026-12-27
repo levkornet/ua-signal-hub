@@ -47,27 +47,41 @@ function NextStep({ decision: d }: DecisionProps) {
 function SourceDetails({ decision, item }: DecisionProps & { item: EvidenceItem }) {
   const { settings } = useV3()
   const series = item.metric ? trendFor(settings, decision.scope.id, item.metric) : []
+  const [daily, setDaily] = useState(false)
+  const points = daily ? series : series.filter((point) => point.matched)
   const rows = factRows(settings, item.factIds)
-  const max = Math.max(0, ...series.map((point) => Math.abs(point.value ?? 0)))
+  const max = Math.max(0, ...points.map((point) => Math.abs(point.value ?? 0)))
+  const unit = item.value + item.baseline
   return (
     <div className="dp-source-details">
       <p>
         <strong>{item.owner}</strong> · {item.note}
       </p>
-      <h4>Trend</h4>
+      <div className="dp-heading">
+        <h4>Trend{series.length > 0 && (daily ? ' · daily' : ' · matched weekdays')}</h4>
+        {series.length > points.length || daily ? (
+          <Button variant="ghost" size="sm" onClick={() => setDaily(!daily)}>
+            {daily ? 'Matched only' : 'All ' + series.length + ' days'}
+          </Button>
+        ) : null}
+      </div>
       {series.length ? (
         <div className="dp-trend">
-          {series.map(({ day, value, matched }) => (
-            <div key={day}>
+          {points.map(({ day, value, matched }) => (
+            <div key={day} data-matched={matched}>
               <span>
                 {day}
-                {matched && ' · matched'}
+                {day === decision.reportDate ? ' · report' : daily && matched ? ' · matched' : ''}
               </span>
               <span aria-hidden>
                 <i style={{ width: (max ? (Math.abs(value ?? 0) / max) * 100 : 0) + '%' }} />
               </span>
               <strong>
-                {value === null ? 'N/A' : value.toLocaleString('en-IE', { maximumFractionDigits: 3 })}
+                {value === null
+                  ? 'N/A'
+                  : (unit.includes('€') ? '€' : '') +
+                    value.toLocaleString('en-IE', { maximumFractionDigits: 2 }) +
+                    (unit.includes('%') ? '%' : '')}
               </strong>
             </div>
           ))}
@@ -135,6 +149,8 @@ function Source({ decision, item }: DecisionProps & { item: EvidenceItem }) {
 
 function Evidence({ decision: d }: DecisionProps) {
   const items = [...d.evidence, ...d.counterEvidence]
+  const extra = items.slice(3)
+  const contrasts = extra.filter((e) => e.stance === 'contrast').length
   return (
     <section data-testid="panel-evidence">
       <div className="dp-heading">
@@ -144,9 +160,20 @@ function Evidence({ decision: d }: DecisionProps) {
         </span>
       </div>
       {items.length ? (
-        items.map((item) => <Source key={item.id} decision={d} item={item} />)
+        items.slice(0, 3).map((item) => <Source key={item.id} decision={d} item={item} />)
       ) : (
         <p>No comparable evidence available.</p>
+      )}
+      {extra.length > 0 && (
+        <details className="dp-extra">
+          <summary>
+            {extra.length} more {extra.length === 1 ? 'signal' : 'signals'}
+            {contrasts > 0 && ' · ' + contrasts + (contrasts === 1 ? ' contrast' : ' contrasts')}
+          </summary>
+          {extra.map((item) => (
+            <Source key={item.id} decision={d} item={item} />
+          ))}
+        </details>
       )}
       {!!d.alternatives.length && (
         <p className="dp-alternatives">
@@ -423,10 +450,32 @@ function Actions({ decision: d }: DecisionProps) {
   )
 }
 
+function Comparison({ before, after }: { before: BusinessDecision; after?: BusinessDecision }) {
+  const { model } = useV3()
+  const scope = model.scopes.find((s) => s.scope.id === before.scope.id)
+  if (!scope) return null
+  const items = after ? [...after.evidence, ...after.counterEvidence] : []
+  const change = [...before.evidence, ...before.counterEvidence].find((item) =>
+    items.some((other) => item.id === other.id && other.value !== item.value),
+  )
+  const next = items.find((item) => item.id === change?.id)
+  const metric = before.riskKind === 'quality' ? scope.quality : scope.cpa
+  const value = before.riskKind === 'quality' ? before.current.quality : before.current.cpa
+  return (
+    <p className="dp-comparison">
+      <strong>Before → now</strong> ·{' '}
+      {change && next
+        ? change.label + ': ' + change.value + ' → ' + next.value
+        : metric.label + ': ' + formatKpi(metric, value) + ' → ' + formatKpi(metric, metric.value)}
+      {!after && metric.reason && ' · ' + metric.reason}
+    </p>
+  )
+}
+
 function Panel({ id }: { id: string }) {
   const { model, openDecision, whatIf, resetWhatIfs } = useV3()
   const d = model.decisions.find((decision) => decision.id === id)
-  const [applied, setApplied] = useState<BusinessDecision['scope'] | null>(null)
+  const [applied, setApplied] = useState<BusinessDecision | null>(null)
   const start = useRef<HTMLDivElement>(null)
   if (!d && !applied) return null
   const backToStart = () => {
@@ -436,7 +485,7 @@ function Panel({ id }: { id: string }) {
     }
   }
   const title = d?.title ?? 'No decision needed with this input'
-  const result = model.scopes.find((s) => s.scope.id === applied?.id)
+  const result = model.scopes.find((s) => s.scope.id === applied?.scope.id)
   return (
     <Sheet
       open
@@ -448,7 +497,7 @@ function Panel({ id }: { id: string }) {
         <>
           <div className="dp-scope">
             {d && <Chip tone={d.tone}>{d.label}</Chip>}
-            {d?.scope.label ?? applied?.label}
+            {d?.scope.label ?? applied?.scope.label}
           </div>
           <h2>{title}</h2>
         </>
@@ -458,7 +507,10 @@ function Panel({ id }: { id: string }) {
       <div className="dp-scroll" ref={start} tabIndex={-1}>
         {model.modified && (
           <div className="dp-banner" role="status" data-testid="whatif-banner">
-            What-if applied: inputs changed, same rules recomputed
+            <div>
+              What-if applied: inputs changed, same rules recomputed
+              {applied && <Comparison before={applied} after={d} />}
+            </div>
             <Button
               type="button"
               data-testid="whatif-reset"
@@ -496,7 +548,7 @@ function Panel({ id }: { id: string }) {
                       title={p.about}
                       data-testid={'whatif-' + p.id}
                       onClick={() => {
-                        setApplied(d.scope)
+                        setApplied(applied ?? d)
                         whatIf(p.case, p.knobs, p.clock)
                         backToStart()
                       }}

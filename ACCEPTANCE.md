@@ -1,8 +1,94 @@
 # UA Signal Hub: acceptance report
 
+This report has two parts. The first covers the V2 UX revision on branch `v2-ux-revision`, which is a preview and is not published. The second is the unchanged record of the V1 release that the public demo still serves.
+
+## V2 UX revision
+
+**Result: all nine pre-handoff checks passed in the tested environment.** On 27 December 2026 the production build passed 29 domain, workflow and story tests and 14 Chromium browser groups (19 checks, six screen sizes). An independent first-use review was run against the built application in three passes; its findings were fixed and re-tested, and the few points left open are listed below. V2 has not been published: the public address still serves V1.
+
+### Reproduce the checks
+
+Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
+
+| Command, in order | Observed result |
+| --- | --- |
+| `npm ci --no-fund --no-audit` | Installed from the unchanged lockfile. No dependency was added for V2. |
+| `npm run fixtures` | Snapshot `SYN-2701-2027-01-15-1ppuxbn`, 8 open signals, 14 replays. All generated JSON files matched the committed V1 fixtures byte for byte. |
+| `npm test` | 29 passed, 0 failed, 0 skipped: the 17 V1 tests unchanged, plus 12 story and what-if tests (S01 to S12). |
+| `npm run build` | Type check and production build passed. One standalone HTML file, 950,965 bytes including notices. |
+| `npm run test:browser -- --capture` | 14 groups passed (19 checks). Ten screenshots written to `proof/v2/`. |
+
+`git diff main -- shared/engine.ts shared/rules.ts shared/metrics.ts shared/fixtures.ts shared/schema.ts` is empty: the signal engine, rules, thresholds, fixtures and saved-data schema are the V1 files. The SHA-256 of the standalone `UA Signal Hub.html` built from this branch is `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99`.
+
+### Pre-handoff checks
+
+| # | Check | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | Default Today, earlier routes, scope and role context, eight meeting signals, zero baseline alerts | Pass | Today opens with a computed sentence and three decision cards. `#/signals`, `#/matrix`, `#/market` and `#/channels` open the matching tab; an unknown address opens Today. Meeting demo: 5 to review, 2 data issues, 1 watch only. Normal baseline: 0. Market, product, report date and role filters change the counts and the sentence; a role view never hides a failed source it depends on. (V01, V06, V07, S01, S06) |
+| 2 | What-ifs A, B, E and H2, reset, and scenarios C/C2, D, F/F2, G, H | Pass | Search interest at 110 clears A. Late search data replaces the review with a data issue. Downloads at 400 clear B (conversion 32%). Matching the two counts with the mapping check still failing stays on hold with cost N/A; matching counts and passing the check gives €40. The 14:00 report gives €47.62 on 84 events and is never read at 08:00. C2, F2 and the remaining cases recompute; undo and Restore meeting demo return all eight signals. (V04, V05, S09, S10, T04 to T06) |
+| 3 | Evidence uses the pertinent metric and source for each case | Pass | Overlap: social impressions 80,000 → 112,000 and branded search 100 → 130 against verified events 80 → 82. Store: conversion 32% → 20% (12 percentage points). Market: modeled range 1,800–2,200 → 2,800–3,600. Reporting hold: independent count 100 as the reference, matched feed 72, mapping check FAIL, platform events kept separate. No card substitutes a generic click rate and no chip adds sources together. (S02 to S05, S11, V02) |
+| 4 | No look-ahead, report date versus read date, stable IDs, no duplicate actions, history kept on reset | Pass | The late cohort is withheld until its publish hour. The header states the report day and the read time separately. Re-running the brief and replaying leave one review per signal with one audit trail. Reset keeps saved reviews. Filters alone do not change source data. (V03, V05, T04, T09) |
+| 5 | Local review draft from Today, My work, status and role changes, reload, audit, exports | Pass | One save creates a draft with an optional note. My work opens on the saved draft; the count strip shows it. Defer, reject and resolve need a reason and one confirmation. The draft survives reload. The confirmation states that no message was sent and nobody was assigned. Team brief and CSV carry the synthetic label and the active scope. Tests use fresh browser profiles, so no saved user state is touched. (V03, T09, T10) |
+| 6 | 90-second demo with Back, Next, Exit and restore | Pass | Three steps. Each outcome is recomputed when the button is pressed. Reviews are switched off inside the demo, nothing is written to storage, and filters and inputs return on exit, on finish and after a reload. The demo keeps the chosen role. In every role at 1263 × 720 the button to press and Next are visible before the click, and the outcome and Next after it. (V08, V13) |
+| 7 | Visual inspection at 1280 × 720, 1440 × 900, tablet and phone | Pass | At 1280 × 720: the sentence, two complete cards and the third card's tags, headline and actions. At 1440 × 900: all three cards. Both also hold at 1263 and 1423 wide, the layout widths of those windows with a visible scrollbar. Guided what-if buttons are above the fold at both sizes and the outcome is brought into view. No horizontal page scroll at 1440, 1280, 1024, 760, 375 or 320 wide across every destination, drawer, the lab and the demo. Skip link, keyboard open and close, focus return and drawer scroll reset checked. Evidence rows step down to two lines or a stacked tile when long numbers do not fit, and no parts of a row overlap at 800, 390 or 320 wide. A one-off layout sweep outside the suite loaded Today in six role views on two report days, the demo steps, the lab what-ifs, the draft form, the evidence panel and the other screens at 19 to 30 widths from 320 to 1920: no element left the viewport and no row parts overlapped. Every captured screenshot was inspected. (V01, V04, V09, V10, V13) |
+| 8 | Unit tests, production build, console and network | Pass | Results above. No console warning or error, no uncaught exception and no request outside the local origin during the browser run. The single file works with networking disabled and with animation frames blocked. Damaged saved data is left untouched until an explicit archive. (V11, V12, V14) |
+| 9 | Independent first-use review | Pass after fixes | Three passes, summarised below. The fixes are held in place by V13. |
+
+### First-use review
+
+An independent automated reviewer used the built V2 preview as a first-time Paid Social Sports manager: a fresh browser profile at 1280 × 720, the interface only (no source code, README or tests), and about 90 seconds of use per pass (roughly 20 actions). Each pass answered five questions from what the screen says: what changed today, why it matters to Paid Social Sports, what to do next, what evidence is missing or not usable, and what happens when a source is late. Three passes were run, each on the build that followed the previous round of fixes. The results below condense the reviewer's reports: the third from its full text, the first two from the reviewer's own summaries, because their original wording was not retained.
+
+| Pass | Build | Result |
+| --- | --- | --- |
+| 1 | First V2 build | All five questions could be answered from the interface. About 20 points of friction or contradiction were reported. Examples: the role was not asked for and the demo ignored it; the comparison period was not named; "today", the report date and the read time were easy to confuse; the what-if outcome landed below the fold; tags and brands were not defined; the reset buttons were unclear. |
+| 2 | After the first round of fixes | All five answered. Of the earlier points, 14 were confirmed fixed and the rest partly fixed; none was untouched. Nine new problems were reported. The two most important: a what-if made in the Scenario Lab carried over to Today without being labelled, and in a role view the demo's button sat behind a pinned Back and Next bar. |
+| 3 | After the second round of fixes | All five answered with high confidence, four of them from Today after two actions; the late-source question needed the demo. Nothing suggested that real campaigns, people or messages are affected. Of the nine problems: five fixed, three partly, one not fixed. Five further minor points were listed. The reviewer's assessment: none of them blocks a handoff. |
+
+**Pass 3 in detail**
+
+| Problem from pass 2 | Verdict in pass 3 | Follow-up after pass 3 |
+| --- | --- | --- |
+| A lab what-if reached Today with no what-if wording | Fixed: a "What-if applied" line with "Undo what-if" on every screen | Wording tightened: "Results that depend on it are hypothetical until you undo it." |
+| Demo button hidden behind Back and Next in a role view | Fixed: visible on all three steps | Checked by script for every role at 1263 × 720 |
+| "usual Friday" label above a data-age row | Not fixed | Fixed: with a status row first, the label sits directly above the first comparison row |
+| Legend wording versus tag wording; strength labels undefined | Partly: strength defined; legend still below the cards; "Watch only" undefined | A "Card status" line now defines Needs review, Data issue and Watch only. The legend stays under the cards |
+| Late-data card named the lead but not the reader's part | Fixed | None |
+| Layout: badge, toast, lab labels, a wrapped link, legend in the evidence panel | Partly: badge and lab labels fixed; toast still covers content for about five seconds and now has a close button; one long link still wraps; the panel legend continues below its fold | Left as is |
+| Three role controls with two naming schemes; unexplained "Reset" | Partly: names closer, "Reset filters" also cleared the role | The one-click prompt uses the picker's names for Paid Social, with PPC and ASO kept short. "Reset filters" now clears market, product and report day and keeps the role |
+| "Publish the 14:00 report" and two Demo guide sentences | Fixed | None |
+| Navigation count changing during the demo | Fixed | None |
+
+Further points from pass 3 and what was done:
+
+- **What-if line on Today when nothing there changes.** The line no longer says every screen shows the hypothetical. It says that results depending on it are hypothetical.
+- **Late report table.** The outcome now says when the newly readable value is level with the usual Friday, which is why it equals that column, and the note under the table was corrected: a calculated metric such as cost shows its usual value once a reading can calculate it.
+- **Leftover terms.** "Search proxy" reads "search interest index" on screen (the rule catalogue and source data are unchanged). Two Demo guide sentences were reworded. "Defer" and "Meeting demo" explain themselves on hover.
+- **Small layout.** The flag in the next-event line no longer wraps onto its own line.
+- **Left as is.** The header says "08:00 local" across markets while a single-market evidence panel names the zone. Three Business context rows carry the same values, which is a property of the seeded data. The role can still be chosen in two places and is shown as a removable chip.
+
+The follow-ups in the last column and in this list were made after pass 3. They are covered by the automated checks and by inspecting the screenshots, and were not put through a fourth independent pass. Check V13 keeps the first-use fixes in place.
+
+### Not tested, and limits
+
+- Chromium only. Firefox, Safari and physical phones or tablets were not tested; phone and tablet results come from Chromium at those window sizes.
+- No screen reader session was run. Keyboard order, focus return, labels and roles were checked by script.
+- The first-use review was an independent automated reviewer working from the running interface, not a colleague. Its last pass did not exercise saving a draft, Refresh demo brief, exports, Explore signals, My work or Data & QA; those are covered by the scripted checks only. A short session with one or two UA managers is still worth doing before wider use.
+- Opening a profile edited in V2 with the V1 build was not exercised end to end. Both versions use the same schema file and version number.
+- Reviews, roles and the audit trail are local to one browser. They are a simulation of a review workflow, not shared or multi-user collaboration, authentication or a secure audit log.
+- All data is synthetic. No real campaign, source integration, spend or person is connected or affected, and nothing is sent anywhere.
+- V2 is not published. The public address serves V1 until a release is approved.
+
+### Roll back
+
+V1 is tag `v1.0.0` on `main` and remains the public demo. V2 lives only on branch `v2-ux-revision` and its pull request. To drop V2, close the pull request; to run V1 locally, `git checkout v1.0.0 && npm ci && npm run build`. The saved-data format is the same in both versions.
+
+## V1 release record
+
+The text below is the acceptance report of the V1 release (tag `v1.0.0`), kept as written apart from the heading levels and the location of the three screenshots.
+
 **Result: 13 of 13 acceptance criteria passed in the tested environments.** On 27 December 2026, a clean build passed 17 domain and workflow tests and 12 Chromium browser test groups. The [public demo](https://ua-signal-hub.pplx.app/) was also exercised without sign-in in two separate browser sessions.
 
-## Reproduce the checks
+### Reproduce the checks
 
 The application revision was [0eec3b0](https://github.com/levkornet/ua-signal-hub/commit/0eec3b091c5e57314f6026541c5fa557b13ac608). The clean run used Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6. See the README for first-time browser installation.
 
@@ -16,7 +102,7 @@ The application revision was [0eec3b0](https://github.com/levkornet/ua-signal-hu
 
 The clean build matched the release file byte for byte. The SHA-256 of the standalone `UA Signal Hub.html` is `2c7676a437476dbe911b901d23608e1e747c537e96bd7a2d7b9fc9176dee33c6`.
 
-## Acceptance results
+### Acceptance results
 
 The simulated report date is 15 January 2027, not the date of testing. Seed 2701 produced snapshot `SYN-2701-2027-01-15-1ppuxbn`: 56 days, 4,032 synthetic source rows, five reviews, two integrity holds and one watch item.
 
@@ -36,7 +122,7 @@ The simulated report date is 15 January 2027, not the date of testing. Seed 2701
 | T12 | Pass | Local production tests recorded no uncaught exceptions, console warnings, console errors or outside requests. Public hosting diagnostics are noted separately. |
 | T13 | Pass | Rejected invalid counts, duplicate keys, bad versions and inconsistent history. Corrupt browser data remained unchanged until explicit archival; the recovery copy kept the original bytes. |
 
-## Public release and limits
+### Public release and limits
 
 - **Anonymous access:** The desktop session opened the brief, ran the day, inspected an evidence row, saved an ASO draft and reloaded it. Case A cleared at 110 and became a hold with stale PPC. Measurement repair and the 14:00 backfill also recalculated.
 - **Independent session:** A fresh 375 × 812 session started with eight signals and no first-session draft. Case B cleared at 400 downloads. The normal baseline showed zero signals.
@@ -44,4 +130,4 @@ The simulated report date is 15 January 2027, not the date of testing. Seed 2701
 - **Hosting:** The public desktop trace showed only same-origin GET requests for the page and a host-provided email-decoding script. Chromium reported unrecognized host Permissions-Policy features `interest-cohort` and `browsing-topics`, not application exceptions.
 - **Boundaries:** No real campaign, source integration or shared database was tested or is connected. Save only fictional notes. Use one editing tab and export before clearing site data, switching browsers or closing an offline session. Other browser engines and physical mobile devices were not tested.
 
-The package includes the working-screen captures in `proof/`: `01-Daily-brief.png`, `02-Evidence-detail.png` and `03-Scenario-Lab.png`. The repeatable checks are in `tests/domain.test.ts`, `tests/workflow.test.ts` and `tests/browser.mjs`.
+The package includes the working-screen captures, now in `proof/v1/`: `01-Daily-brief.png`, `02-Evidence-detail.png` and `03-Scenario-Lab.png`. The repeatable checks are in `tests/domain.test.ts`, `tests/workflow.test.ts` and `tests/browser.mjs`.

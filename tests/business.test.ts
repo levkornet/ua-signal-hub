@@ -518,8 +518,8 @@ test('Priority · observed gap orders risks; the event, routine fix and watches 
       ['DE1', 1, '2027-01-17'],
       ['ES2', 2, '2027-01-16'],
       ['ES3', 2, '2027-01-17'],
-      ['UK2', 3, '2027-01-23'],
-      ['UK3', 3, '2027-01-23'],
+      ['UK2', 3, '2027-01-22'],
+      ['UK3', 3, '2027-01-22'],
     ],
   )
   const smaller = pack({ UK1: { spend: 5100 } })

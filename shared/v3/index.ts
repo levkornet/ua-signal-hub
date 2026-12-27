@@ -55,10 +55,13 @@ export function buildBrief(settings: Settings, config: Config = defaultConfig): 
       snapshot.asOf,
     ),
   )
+  const led = (owner: string) => (filters.role !== 'All' && owner === filters.role ? 0 : 1)
   const ordered = results
     .filter((r) => r.decision)
     .sort(
       (a, b) =>
+        // A role view lists the decisions that role leads first; the evidence and dispositions do not change.
+        led(a.decision!.ownerRole) - led(b.decision!.ownerRole) ||
         a.rank[0] - b.rank[0] ||
         a.rank[1] - b.rank[1] ||
         a.rank[2] - b.rank[2] ||

@@ -20,6 +20,7 @@ import type { Signal } from '../engine'
 import { compareAll, type Comparison, type Metric } from '../metrics'
 import type { Feed, History, N, Role, Scope, Settings } from '../schema'
 import type { Config } from './config'
+import { THRESHOLDS } from './followup'
 import { outcomeFor, weekdayName, type Outcome } from './kpis'
 import type {
   BusinessDecision,
@@ -71,7 +72,8 @@ const themes: Partial<Record<Scope['id'], string>> = {
 const cohorts: Record<string, string> = {
   'App path': 'App acquisition cohort',
   'Web path': 'Web acquisition cohort',
-  'Event theme': 'Event cohort',
+  'Tidewater Cup event': 'Event cohort',
+  'New app page': 'New app page cohort',
 }
 export function scopeRef(s: Scope): ScopeRef {
   const path = s.path ?? s.title
@@ -81,7 +83,7 @@ export function scopeRef(s: Scope): ScopeRef {
     product: s.product,
     brand: s.brand,
     path,
-    cohort: cohorts[path] ?? 'Regression scenario ' + s.id,
+    cohort: cohorts[path] ?? 'Earlier example: ' + s.title.toLowerCase(),
     theme: themes[s.id] ?? s.title,
     label: [s.market, s.product, path].join(' · '),
   }
@@ -338,7 +340,7 @@ function evidencePool(r: Read) {
       feedOwner(feed, h.scope),
       'N/A',
       'N/A',
-      'Unknown',
+      '',
       'unknown',
       'warn',
       reasonFor(b[feed]) ?? 'Not available for this report',
@@ -351,7 +353,7 @@ function evidencePool(r: Read) {
     add(
       'cost',
       'bi',
-      'Verified cost',
+      'Cost / acquisition',
       'Measurement',
       eur(cpa.value),
       eur(cpa.baseline),
@@ -374,11 +376,11 @@ function evidencePool(r: Read) {
     add(
       'cost',
       'bi',
-      'Verified cost',
+      'Cost / acquisition',
       'Measurement',
       'N/A',
       eur(cpa.baseline),
-      'Unknown',
+      '',
       'unknown',
       'warn',
       cpa.reason,
@@ -438,7 +440,7 @@ function evidencePool(r: Read) {
       'Measurement',
       'N/A',
       pc(qualityRate.baseline),
-      'Unknown',
+      '',
       'unknown',
       'warn',
       qualityRate.reason,
@@ -452,12 +454,18 @@ function evidencePool(r: Read) {
       'bi',
       'Outcome counts',
       'Measurement',
-      int(b.bi.canonical_count) + ' vs ' + int(b.bi.aligned_count),
+      int(b.bi.canonical_count) + ' verified vs ' + int(b.bi.aligned_count) + ' matched',
       'Equal',
       int(b.bi.canonical_count) + ' vs ' + int(b.bi.aligned_count),
       same ? 'context' : 'supports',
       same ? 'neutral' : 'warn',
-      same ? 'Verified and reconciliation counts agree.' : 'Verified and reconciliation counts disagree.',
+      same
+        ? 'The outcome report and the reconciliation feed agree.'
+        : 'The outcome report says ' +
+            int(b.bi.canonical_count) +
+            '; the reconciliation feed matched ' +
+            int(b.bi.aligned_count) +
+            '.',
       [b.bi.id],
       null,
     )
@@ -666,8 +674,8 @@ function copyFor(call: Call, r: Read): Copy {
     cfg.cpaAboveTargetPct +
     '% of the ' +
     target +
-    ' target with at least ' +
-    cfg.minVerified +
+    ' target on at least ' +
+    THRESHOLDS.minVolume +
     ' mature verified acquisitions.'
   const noTest = 'The evidence is too thin for a readable test.'
   const nextRead = 'Read the next matched ' + day + ' report. No test is proposed.'
@@ -682,11 +690,13 @@ function copyFor(call: Call, r: Read): Copy {
           cost +
           ' against a ' +
           target +
-          ' target while iOS page conversion fell ' +
-          Math.abs(Math.round(c.conversion.points ?? 0)) +
-          ' points.',
+          ' target while iOS page conversion fell from ' +
+          pc(c.conversion.ref) +
+          ' to ' +
+          pc(c.conversion.now) +
+          '.',
         actions: [
-          'Check the traffic path into the app page; hold spend changes.',
+          'Check the traffic path to the app page; change no spend yet.',
           'Check search coverage and query mix; share changes with ASO.',
           'Verify the iOS page release and that the page is live.',
           measurementConfirm,
@@ -707,7 +717,7 @@ function copyFor(call: Call, r: Read): Copy {
         summary:
           'Cost is ' + cost + ' against a ' + target + ' target after a click rise that did not convert.',
         actions: [
-          'Check the creative promise against the landing path; hold spend changes.',
+          'Check the creative promise against the landing path; change no spend yet.',
           'Check whether search traffic to this landing path changed.',
           'Confirm the store page is unchanged for this path.',
           measurementConfirm,
@@ -728,10 +738,14 @@ function copyFor(call: Call, r: Read): Copy {
           ' against a ' +
           target +
           ' target: spend ' +
+          eur(o.spend.value) +
+          ' (' +
           spendRel +
-          ', verified acquisitions ' +
+          '), verified acquisitions ' +
+          int(o.acquisitions.value) +
+          ' (' +
           volRel +
-          '.',
+          ').',
         actions: [
           'Find what drove the extra spend; propose a correction for approval.',
           'Check whether search spend or prices rose in this scope.',
@@ -788,10 +802,14 @@ function copyFor(call: Call, r: Read): Copy {
           ' against a ' +
           target +
           ' target: spend ' +
+          eur(o.spend.value) +
+          ' (' +
           spendRel +
-          ' and verified acquisitions ' +
+          '), verified acquisitions ' +
+          int(o.acquisitions.value) +
+          ' (' +
           volRel +
-          '.',
+          ').',
         actions: [
           'Review spend drivers and delivery together; propose a correction for approval.',
           'Check search prices, coverage and query mix in this scope.',
@@ -873,7 +891,7 @@ function copyFor(call: Call, r: Read): Copy {
                   : k === 'spend'
                     ? 'Confirm matched spend before reading cost'
                     : 'Reconcile outcome counts before reading cost',
-        summary: 'Cost cannot be read. ' + o.cost.reason + '. A data gap, not a performance result.',
+        summary: 'Cost cannot be read. ' + o.cost.reason + '. A data gap, not performance.',
         actions: [
           'Hold cost-based changes here until Measurement clears the report.',
           'Do not read search efficiency here until the hold clears.',
@@ -883,7 +901,7 @@ function copyFor(call: Call, r: Read): Copy {
             : k === 'immature'
               ? 'Confirm the date this cohort matures.'
               : k === 'mapping'
-                ? 'Fix the event mapping and re-run reconciliation; matching counts is not enough.'
+                ? 'Fix the event mapping, then re-run reconciliation; both must pass.'
                 : k === 'zero'
                   ? 'Confirm whether zero verified acquisitions is real or a reporting gap.'
                   : k === 'spend'
@@ -1004,14 +1022,18 @@ function copyFor(call: Call, r: Read): Copy {
         summary:
           'Search interest ' +
           searchRel +
-          ' and iOS page visitors ' +
+          ' and iOS visitors ' +
           visitorRel +
-          (event ? ' before a confirmed event' : ' in the same theme') +
+          (event
+            ? ' before ' +
+              (o.bundle.calendar.label ?? 'the event') +
+              ' (confirmed, in ' +
+              Math.round(r.eventIn ?? 0) +
+              ' h)'
+            : ' in the same theme') +
           '; cost ' +
           cost +
-          ' is within the ' +
-          target +
-          ' target.',
+          ' is within target.',
         actions: [
           event
             ? 'Confirm creative and offer readiness; agree a bounded test with PPC.'
@@ -1069,7 +1091,7 @@ function copyFor(call: Call, r: Read): Copy {
         summary:
           'Search interest ' +
           searchRel +
-          ' and iOS page visitors ' +
+          ' and iOS visitors ' +
           visitorRel +
           ', but ' +
           lower(o.cost.ok ? o.qualityRate.reason : o.cost.reason) +
@@ -1090,12 +1112,12 @@ function copyFor(call: Call, r: Read): Copy {
     case 'watch_gap':
       return {
         title: 'Explain the small count gap',
-        summary: 'Cost is withheld. ' + o.cost.reason + '. Mapping passes, so nothing else is blocked.',
+        summary: 'Cost is withheld. ' + o.cost.reason + '. Mapping passes, so only the exact cost waits.',
         actions: [
           'Nothing needed from you; cost returns once the counts match.',
           'Nothing needed from you; search readings are unaffected.',
           'Nothing needed from you; store readings are unaffected.',
-          'Explain the count gap before cost is published.',
+          'Reconcile the two counts; cost is published once they match.',
         ],
         plan: nextRead,
         success: 'Both outcome counts match on a mature cohort.',
@@ -1112,7 +1134,7 @@ function copyFor(call: Call, r: Read): Copy {
           int(o.bundle.bi.canonical_count) +
           ' mature verified acquisitions (minimum ' +
           cfg.minVerified +
-          '); cost and store movements are too small to read.',
+          '); cost and other movements are too small to read.',
         actions: [
           'Keep the scope running as planned until the sample is readable.',
           'Nothing needed from you; search volume here is too small to compare.',
@@ -1443,18 +1465,53 @@ export function decide(
     (call.disposition === 'efficiency_risk' ||
       call.disposition === 'funnel_blocker' ||
       call.disposition === 'opportunity')
-  const dependencies: BusinessDecision['dependencies'] = [
-    {
-      label: 'Mature verified outcomes',
-      state: o.cost.ok ? 'met' : o.cost.level === 'hold' ? 'unmet' : 'unknown',
-      owner: 'Measurement',
-    },
-    {
-      label: 'Mature quality cohort',
-      state: o.qualityRate.status === 'ok' ? 'met' : 'unknown',
-      owner: 'Measurement',
-    },
-  ]
+  const report = available(b.bi)
+  const dependencies: BusinessDecision['dependencies'] = o.cost.ok
+    ? [
+        {
+          label: 'Outcome report complete, mature, mapped and reconciled',
+          state: 'met',
+          owner: 'Measurement',
+        },
+      ]
+    : [
+        { label: 'Outcome report complete', state: report ? 'met' : 'unmet', owner: 'Measurement' },
+        {
+          label: 'Outcome cohort mature',
+          state: !report ? 'unknown' : b.bi.mature ? 'met' : 'unmet',
+          owner: 'Measurement',
+        },
+        {
+          label: 'Event mapping passed',
+          state: !report
+            ? 'unknown'
+            : b.bi.mapping === 'PASS'
+              ? 'met'
+              : b.bi.mapping === 'FAIL'
+                ? 'unmet'
+                : 'unknown',
+          owner: 'Measurement',
+        },
+        {
+          label: 'Verified and matched counts agree',
+          state: !report ? 'unknown' : b.bi.canonical_count === b.bi.aligned_count ? 'met' : 'unmet',
+          owner: 'Measurement',
+        },
+        ...(o.cost.kind === 'small'
+          ? [
+              {
+                label: 'At least ' + cfg.minVerified + ' mature verified acquisitions',
+                state: 'unmet' as const,
+                owner: 'Measurement' as const,
+              },
+            ]
+          : []),
+      ]
+  dependencies.push({
+    label: 'Quality cohort mature',
+    state: o.qualityRate.status === 'ok' ? 'met' : 'unknown',
+    owner: 'Measurement',
+  })
   if (h.scope.family === 'event')
     dependencies.push({ label: 'Event confirmed', state: eventIn !== null ? 'met' : 'unmet', owner: product })
   if (call.kind === 'risk_funnel' || call.kind === 'funnel_store')
@@ -1507,6 +1564,9 @@ export function decide(
     { text: actions[call.owner], owner: call.owner, kind: 'lead' },
     { text: actions[call.partner], owner: call.partner, kind: 'partner' },
   ]
+  // The role reading the brief always finds its own check in the list.
+  if (role !== call.owner && role !== call.partner)
+    checks.push({ text: actions[role], owner: role, kind: 'partner' })
   const whatIfs = presets(call, read)
   const evidenceVersion = hash(
     JSON.stringify([
@@ -1532,7 +1592,7 @@ export function decide(
       ': ' +
       copy.actions[indexOf(call.partner)].replace('Nothing needed from you; ', 'No action; '),
     due + ' (' + formatDay(deadline.date) + ').',
-    'Synthetic data. Nothing was changed in any platform.',
+    'Demo on synthetic data, not a live alert. Nothing was changed in any platform.',
   ]
   let handoff = parts.join(' ')
   if (words(handoff) < 40 && third)
@@ -1831,7 +1891,7 @@ export function healthOf(items: SourceHealth['items']): SourceHealth {
     state: holds ? 'hold' : notices ? 'notice' : 'ok',
     holds,
     notices,
-    label: holds ? n(holds, 'hold') : notices ? n(notices, 'notice') : 'All sources current',
+    label: holds ? n(holds, 'data hold') : notices ? n(notices, 'data notice') : 'All sources current',
     items,
   }
 }

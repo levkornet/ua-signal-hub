@@ -63,7 +63,7 @@ export interface Kpi {
   target: N
   vsTarget: { abs: N; rel: N; state: 'above' | 'within' | 'below' | 'unknown' }
   status: 'ok' | 'unavailable'
-  /** Short reason when unavailable, e.g. 'Counts differ: 100 vs 95'. */
+  /** Short reason when unavailable, e.g. 'Verified and matched counts differ: 100 vs 95'. */
   reason: string
   tone: Tone
   /** Up to 8 matched-weekday points, oldest first, ending on the report day. */

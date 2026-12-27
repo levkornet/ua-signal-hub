@@ -68,12 +68,12 @@ const list: [Case, Market, Scope['product'], string, Scope['family'], string][] 
 // V3 brief pack: one row per cohort or path, with its own economics. Totals across paths are never offered.
 const briefList: [Case, Market, Scope['product'], string, Scope['family'], string, string][] = [
   ['ES1', 'Spain', 'Sports', 'APP_PAGE_S', 'store', 'App funnel', 'App path'],
-  ['ES2', 'Spain', 'Sports', 'EVENT_S', 'event', 'Event demand', 'Event theme'],
+  ['ES2', 'Spain', 'Sports', 'EVENT_S', 'event', 'Event demand', 'Tidewater Cup event'],
   ['ES3', 'Spain', 'Sports', 'CATEGORY_W', 'category', 'Outcome reporting', 'Web path'],
   ['ES4', 'Spain', 'Gaming', 'CATEGORY_G', 'normal', 'Steady scope', 'App path'],
   ['UK1', 'UK', 'Gaming', 'CATEGORY_U', 'category', 'Cost increase', 'App path'],
   ['UK2', 'UK', 'Sports', 'CATEGORY_V', 'normal', 'Small count gap', 'Web path'],
-  ['UK3', 'UK', 'Gaming', 'PAGE_K', 'store', 'Small sample', 'Web path'],
+  ['UK3', 'UK', 'Gaming', 'PAGE_K', 'store', 'Small sample', 'New app page'],
   ['DE1', 'Germany', 'Gaming', 'CATEGORY_Q', 'category', 'Cost and quality', 'App path'],
   ['DE2', 'Germany', 'Sports', 'EVENT_R', 'event', 'Steady scope', 'App path'],
 ]

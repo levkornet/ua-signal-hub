@@ -52,7 +52,7 @@ export function costState(b: SourceRow<'bi'>, cfg: Config): CostState {
   if (!b.mature) return fail('immature', 'hold', 'Cohort not mature yet')
   const counts =
     b.canonical_count !== null && b.aligned_count !== null && b.canonical_count !== b.aligned_count
-      ? 'Counts differ: ' + number(b.canonical_count) + ' vs ' + number(b.aligned_count)
+      ? 'Verified and matched counts differ: ' + number(b.canonical_count) + ' vs ' + number(b.aligned_count)
       : ''
   if (b.mapping !== 'PASS')
     return fail(
@@ -366,15 +366,24 @@ export function outcomeFor(h: History, day: string, scope: ScopeRef, cfg: Config
     ),
     stage(
       'quality',
-      'Quality-completed',
+      'Quality-completed (earlier cohort)',
       qs.ok ? q!.completed : null,
       enough(qRefs) ? median(qRefs.map((r) => r.q!.completed)) : null,
       qValue,
       qBase,
-      qs.ok ? 'Completed ÷ eligible D+7 cohort' : qs.reason,
+      qs.ok
+        ? number(q!.completed) + ' of ' + number(q!.eligible) + ' eligible, acquired 7 days earlier'
+        : qs.reason,
       'quality',
     ),
   ]
+  // Each row is its own aggregate. A web path has no store stages; an app path has no web landing stage.
+  const path = h.scope.path
+  const stages = !path
+    ? funnel
+    : path === 'Web path'
+      ? funnel.filter((f) => f.feed !== 'app')
+      : funnel.filter((f) => f.key !== 'eligible_visits')
   return {
     scope,
     day,
@@ -385,7 +394,7 @@ export function outcomeFor(h: History, day: string, scope: ScopeRef, cfg: Config
     acquisitions,
     spend,
     qualityRate,
-    funnel,
+    funnel: stages,
     matched: costRefs.map((r) => r.d),
   }
 }

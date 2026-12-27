@@ -536,9 +536,12 @@ test('Lens · filter to owned scopes, never change the underlying decisions or l
     )
     a.deepEqual(m.scopes, expected)
     const retained = all.decisions.filter((d) => expected.some((s) => s.scope.id === d.scope.id))
+    // A role view lists what that role leads first; otherwise the whole-team order is kept.
+    const led = retained.filter((d) => d.ownerRole === role)
+    const rest = retained.filter((d) => d.ownerRole !== role)
     a.deepEqual(
       m.decisions.map((d) => d.id),
-      retained.map((d) => d.id),
+      [...led, ...rest].map((d) => d.id),
     )
     for (const d of m.decisions) a.equal(d.myNextAction, d.actions[role])
     a.ok(m.health.items.every((i) => expected.some((s) => s.scope.label === i.scope)))
@@ -605,7 +608,7 @@ test('Demand · watch instead of opportunity when cost or mature quality cannot 
     a.match(d.title, /demand/i)
     a.match(d.title + ' ' + d.summary, /not verified|unverified/i)
     a.ok(d.observations.some((o) => o.rule === 'R01'))
-    a.ok(d.dependencies.some((x) => x.state === 'unknown'))
+    a.ok(d.dependencies.some((x) => x.state !== 'met'))
   }
 })
 

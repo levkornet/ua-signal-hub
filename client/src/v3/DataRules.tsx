@@ -201,7 +201,7 @@ function Sources() {
                   <td data-label="Status">
                     <StateTag state={it.state} />
                   </td>
-                  <td data-label="Reason">{it.reason || '—'}</td>
+                  <td data-label="Reason">{it.reason || 'None'}</td>
                   <td data-label="Owner">{roleName(it.owner)}</td>
                 </tr>
               ))}
@@ -242,7 +242,7 @@ function MetricAvailability({ model }: { model: BriefModel }) {
                   {s.spend.value == null ? <Unavailable /> : eur(s.spend.value)}
                 </td>
                 <td data-label="Why not available">
-                  {s.cpa.status === 'ok' ? '—' : s.cpa.reason || 'Not available'}
+                  {s.cpa.status === 'ok' ? 'None' : s.cpa.reason || 'Not available'}
                 </td>
               </tr>
             ))}

@@ -19,7 +19,7 @@ import {
   weighted,
 } from '../shared/metrics'
 import { rankScore } from '../shared/rules'
-import { cases, END, initial, START, type Case, type History, type Knobs } from '../shared/schema'
+import { END, initial, legacyCases, START, type Case, type History, type Knobs } from '../shared/schema'
 const snap = (mode: Case, tweak: Knobs = {}, clock = 8) =>
   getSnapshot({ ...initial, mode, clock, tweaks: { [mode]: tweak } })
 const run = (mode: Case, tweak: Knobs = {}, clock = 8) => calculateSignals(snap(mode, tweak, clock))
@@ -144,7 +144,8 @@ test('T03 · matching weekday median, insufficient and partial baselines, DST cu
 })
 test('T04 · all independent stories, no alert in normal scope or baseline', () => {
   const rules = ['R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', null, 'R10', 'R06', 'R06']
-  cases.forEach((id, i) =>
+  // The rule list covers the original twelve scenarios. The V3 brief pack has its own tests.
+  legacyCases.forEach((id, i) =>
     a.deepEqual(
       run(id).map((s) => s.rule),
       rules[i] ? [rules[i]] : [],

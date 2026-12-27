@@ -16,6 +16,10 @@ const browser = await chromium.launch({ channel: 'chromium', headless: true })
 const errors = [],
   outside = [],
   checks = []
+// The V2 interface is hosted by V3 as the rule workbench under #/v2; every route the suite opens or expects is prefixed.
+const prefix = '#/v2'
+const route = (hash) => prefix + (hash.replace(/^#/, '') || '/')
+const atRoute = (path) => new RegExp(prefix + '/' + path + '$')
 const storageKey = 'ua-signal-hub-demo-v1'
 const file = storageKey + '.json'
 const saved = JSON.parse(await readFile('fixtures/meeting.json', 'utf8'))
@@ -68,7 +72,7 @@ async function open(width = 1440, height = 900, { local = false, noFrame = false
     await p.addInitScript(() => {
       window.requestAnimationFrame = () => 1
     })
-  await p.goto((local ? offline : url) + hash)
+  await p.goto((local ? offline : url) + route(hash))
   await p.locator('main h1').first().waitFor()
   await p.evaluate(() => document.fonts.ready)
   return p
@@ -864,7 +868,7 @@ try {
   await close(p)
   await fits(p, 'Explore')
   await click(p, 'tab-compare-metrics')
-  assert.match(p.url(), /#\/matrix$/)
+  assert.match(p.url(), atRoute('matrix'))
   assert.equal(await t(p, 'matrix').locator('tbody tr').count(), 9)
   assert.match(await flat(t(p, 'matrix-row-A')), /Search interest 100 → 145 \+45% Supports/)
   assert.match(await flat(t(p, 'matrix-row-I')), /No signal/)
@@ -918,7 +922,7 @@ try {
   assert.match(await text(p, 'estimates'), /Modeled, not actual installs, spend or results/)
   await fits(p, 'Market context')
   await click(p, 'tab-channel-dashboards')
-  assert.match(p.url(), /#\/channels$/)
+  assert.match(p.url(), atRoute('channels'))
   assert.match(await text(p, 'role-brief'), /What this role contributes[\s\S]*What others need from you/)
   assert.match(await flat(t(p, 'asks-A')), /Check your event calendar.*You support Paid Search · PPC/i)
   assert.ok((await t(p, 'own-metrics').locator('[data-testid^=own-]').count()) >= 3)

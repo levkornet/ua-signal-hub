@@ -1,6 +1,136 @@
 # UA Signal Hub: acceptance report
 
-This report has two parts. The first covers the V2 UX revision, which was published to the public demo on 27 December 2026 and merged into `main`. The second is the unchanged record of the V1 release (tag `v1.0.0`).
+This report has three parts. The first covers the V3 product reset, published to the public demo on 27 December 2026 and merged into `main`. The second is the unchanged record of the V2 UX revision (published to the public demo on 27 December 2026 and merged into `main`, tag `v2.0.0`), and the third is the unchanged record of the V1 release (tag `v1.0.0`).
+
+## V3 product reset
+
+**Result: all automated gates passed; reviewer findings are recorded below, with the open ones listed.** On 27 December 2026 the production build ran 137 logic tests, 41 V3 Chromium browser groups, the Brief text density gate, and the V2 browser regression suite. Independent cold first-use and visual reviews were run against the built application; their findings and status are recorded below.
+
+### Reproduce the checks
+
+Run on 27 December 2026 in a clean checkout at revision `124d544`. Node 20.20.2, npm 10.8.2, Vite 7.3.8, Playwright 1.65.1, Chromium 159.0.8154.6 on Linux.
+
+| Command, in order | Observed result |
+| --- | --- |
+| `npm ci --no-fund --no-audit` | Passed. 209 packages installed from the lock file. |
+| `npm run fixtures` | Snapshot `SYN-2701-2027-01-15-74ixnx`, 8 open signals, 14 replays. Regenerated files matched the committed fixtures (`git status` stayed clean). |
+| `npm test` | 137 passed, 0 failed, 0 skipped. |
+| `npm run build` | Type check and production build passed. One standalone HTML file (`dist/public/index.html`), 1,272,631 bytes, SHA-256 `06f47925c0aabb3bdc26633499cd9bd6f3393e2503f3a534ebd6f3ec8e83a5fb`. |
+| `npm run test:browser -- --capture` | 41 groups passed, including layout checks at 1440×900, 1280×720, 1024×768 and 390×844. |
+| `npm run test:density` | Passed. Brief visible copy: 108 words at 1440×900 (budget <= 110), 108 at 1280×720, 102 at 390×844; maximum card explanation 20 words (budget <= 20). |
+| `npm run test:browser:v2` | All 14 groups (19 checks) passed against the earlier interface, which now lives under `/v2`. The only change to that suite is a route prefix. A first run failed 21 layout and tab-order assertions because the return bar pushed the earlier screen down by 44 px; the bar was docked into the sidebar and the suite then passed without relaxing an assertion. |
+
+### Release gates
+
+#### 1. Logic tests for every audit probe and scenario
+
+The unit suite (`npm test`) covers all V3 business rules, decision records, measured follow-up, local sample import and V1/V2 regression suites:
+
+- **`tests/business.test.ts` (60 tests):**
+  - Audit probes `P1` to `P6` (6 tests): spend doubling with flat verified outcomes, an outcome-driven cost shock, identical demand at three cost levels, a 100 vs 95 count mismatch, a stale optional estimate, and channel overlap kept as a testable hypothesis.
+  - Scenarios `A` to `F` (24 tests): `A` UK1 cost above target from spend, from acquisition loss and before maturity (3); `B` ES1 one mixed cost and funnel investigation, platform events never counted as verified (2); `C` ES2 event opportunity and each condition that removes it (10); `D` DE1 quality decline and pending quality (2); `E` ES3 mapping hold, UK2 small discrepancy, unrelated stale input (3); `F` late evidence at 08:00 and 14:00, sparse samples, quiet day (4).
+  - Invariants, thresholds and copy (30 tests): `Denominators` (1), `Grain` (1), `Priority` (3), `Provenance` (2), `Handoff` (1), `Lens` (2), `Evidence` (1), `Cooldown` (1), `Threshold` (6), `Precedence` (4), `Demand` (1), `Trend` (1), `Spend` (1), `Volume` (2), `Narrative` (2), `Copy` (1).
+- **`tests/records.test.ts` (13 tests, `R01` to `R13`):** draft creation, status transitions, duplicate prevention, handoff wording, persistence round trip, corrupt-file recovery, V2 file isolation, follow-up event names for measured, not readable and blocked outcomes, and the saved partner rule.
+- **`tests/followup.test.ts` (11 tests, `F01` to `F11`):** measured follow-up verdicts (`improved`, `worsened`, `inconclusive`, `blocked`), maturity gating, quality-drop override, comparable-control test records, refusal to count manual notes as measured improvement, and the three criterion states (met, not met, not assessable).
+- **`tests/adapter.test.ts` (24 tests):** sample file export and re-import, strict schema validation, 200 kB file limit, synthetic-only flag, duplicate scope rejection, identifier scanning (emails, phones, click IDs, device IDs, user IDs, campaign IDs), knob conversion and an end-to-end ES3 import through `buildBrief()`.
+- **V1/V2 regression suites (29 tests):** `tests/domain.test.ts` (12), `tests/workflow.test.ts` (5), `tests/story.test.ts` (12). The V1/V2 engine files are unchanged from tag `v2.0.0`. The fictional brand labels in the generator were replaced with neutral placeholders (`BrandES`, `BrandUK`, `BrandDE`) because the earlier invented names resembled real operators. A token-by-token comparison of the six fixture files before and after showed differences only in those labels and in the hashed identifiers derived from them; every number, state and rule result is the same. Before that change the fixtures were byte-identical to V2.
+
+#### 2. Browser suite across four screen sizes
+
+`tests/browser-v3.mjs` runs 41 Chromium groups against the production build and the standalone file. Four of them are layout checks at `1440×900`, `1280×720`, `1024×768` and `390×844`; others repeat a journey at desktop and phone size where named. Every group also requires zero console errors, zero page errors, zero runtime network calls and zero horizontal overflow. All 41 passed:
+
+1. `Entry point`
+2. `Brief content and density`
+3. `Layout 1440x900`
+4. `Layout 1280x720`
+5. `Layout 1024x768`
+6. `Layout 390x844`
+7. `Brief tile widths 721 through 1440`
+8. `Decision detail and source drill-down`
+9. `Local save and clipboard`
+10. `Blocked clipboard selects the handoff preview`
+11. `Toast expiry and navigation`
+12. `Saved owner and next step match the operator lens`
+13. `Panel isolates the Brief and reset restores its contents`
+14. `What-if: count-only, full fix and reset`
+15. `What-if: cost change preserves saved record`
+16. `What-if: deteriorating cost changes the decision`
+17. `Lens, team scope, filters and reload`
+18. `Measurement lead order across all markets`
+19. `PPC cost and change formatting across views`
+20. `Explore search, tiles and mobile`
+21. `Explore sorting`
+22. `Follow-up report and toast ES1 390`
+23. `Follow-up report and toast ES1 1440`
+24. `Follow-up report and toast ES3 1440`
+25. `Follow-up report and toast UK2 1440`
+26. `Decisions, review, reopen and measured follow-up`
+27. `Source status and quiet day`
+28. `Phone cohort, target, base and all-market heading`
+29. `ES3 and H2 hold evidence and panel read time 1440`
+30. `ES3 and H2 hold evidence and panel read time 390`
+31. `Read clock: late evidence and rewind`
+32. `KPI export and provenance`
+33. `Tables and validated sample import`
+34. `Workbench and confirmed reset`
+35. `Legacy addresses`
+36. `Keyboard order, visible focus, trap and Escape`
+37. `Standalone file: offline save in this tab`
+38. `Standalone file: saved decision survives navigation and reload`
+39. `Standalone file with origin storage refused: saved decision survives navigation and reload`
+40. `Preview origin: saved decision survives navigation and reload`
+41. `Standalone file: deep links, redirects, history and reload`
+
+The same run wrote eleven screenshots to `proof/v3/`; all eleven were byte-identical to the committed files.
+
+#### 3. Density gate
+
+`tests/density.mjs` measures visible text inside `brief-main` (excluding navigation, numbers and dates) across `1440×900`, `1280×720`, `1024×768` and `390×844`. Release rules: at most 110 visible words at `1440×900` and at most 20 words per card explanation outside the decision title and evidence chips. Observed counts on the default view: `1440×900` = 108 words (108 above the fold), `1280×720` = 108 (108), `1024×768` = 108 (92), `390×844` = 102 (76); lead card explanation = 20 words. Other views measured by the interface owner stayed at or under 110 at every width; the what-if state with its banner measured exactly 110 at `1440×900`. That figure was not reproduced by the gate script, which checks the default view.
+
+#### 4. Cold first-use tests
+
+Two independent automated reviewers, given only the address of the built application and a role (a paid social specialist and a measurement analyst), used it without source or documentation in a fresh browser profile at `1440×900` and `390×844`. They are not colleagues and their sessions are not a substitute for a usability test with real users.
+
+- **First pass:** both concluded the build was not usable for a daily check as it stood. Main reasons: the queue did not lead with the reader's own role, owner and next step could contradict each other, hold states did not name the failed dependency, a draft could load a follow-up, audit times used the real clock instead of demo time, and several labels were developer wording.
+- **Second pass, after fixes:** the paid social reviewer rated desktop "borderline yes, with caveats" and phone "not quite ready"; the measurement reviewer rated it usable for daily triage but not yet as a record of whether an action worked. Both confirmed zero browser errors and no dead controls. Their second-pass findings (blank hold chip, missing base on phone, read-time change labelled as a what-if, "Not met" on a blocked follow-up, owner listed as its own partner, copy handoff without confirmation, mixed number formats) were fixed and are now asserted by browser groups 10, 13, 19, 22 to 25 and 28 to 30. They were not sent back for a third pass.
+- **Handoff note reader:** a third reviewer read four copied handoff notes with no access to the tool. After changes it could act on all four for triage. Still open: the notes do not name an approver, the comparison window or the platform behind "App path" and "Web path", because the synthetic data set has none.
+
+#### 5. Independent visual review
+
+An independent automated reviewer compared more than 160 screenshots of the built application at 390, 900, 1024, 1100, 1280 and 1440 wide with the concept image.
+
+- **First pass:** 19 defects (toasts over content, misaligned Explore cards, colour rules that contradicted meaning, bare phone tiles, a raw table with no scroll cue, among others).
+- **Second pass:** 16 fixed, 3 partly fixed, plus 5 new items. Verdict: desktop at 1100 and wider is presentable to senior stakeholders; phone is presentable for the default view and "no longer looks broken", but the reviewer would not lead a demo on a phone.
+- **After the second pass:** tile layout below 1280, the whole-team view on phone, the banner colour, the stray Explore label, page widths and toast placement were changed. These changes were checked by the browser suite and by the build owner, not by a third independent visual pass.
+- **Differences from the concept that remain:** three filter selects instead of one quiet selector, simpler micro-charts, empty space at the bottom of a `1440×900` screen, and section headings one step smaller.
+
+### What the reviews changed
+
+- The brief leads with the item the selected role owns, and owner and next step are saved as a pair.
+- Hold states name the source and the exact failed dependency, and a hold is never shown as bad performance.
+- A read-time change is described as a different reading time, not as a what-if.
+- Follow-up separates measured, not readable and blocked outcomes; a blocked follow-up uses the dependency as its criterion and is never labelled as measured.
+- A draft cannot load a follow-up; only a record marked open can.
+- Audit entries use demo time, and each saved record carries its own report date and data set.
+- "Funnel stages" became "Stage checks", with each row compared with its own baseline.
+- Phone tiles show target and base, and scope headings follow the active scope.
+- The handoff note states spend and volume where cost moved, names the target and gives the event a clock time.
+
+### Not tested, and limits
+
+- **Synthetic data only.** All figures, targets, brands, competitions and quality cohorts are invented. No live ad platform, attribution feed or warehouse is connected.
+- **Browsers and devices.** Automated checks run in Chromium at four viewport sizes. Firefox, Safari, physical handsets and screen readers were not tested.
+- **Single-user local storage.** Decision records stay in one browser (`ua-signal-hub-v3.json`). Role switching is a view filter, not authentication, and no colleague is notified.
+- **Colleague usability session.** V3 has been reviewed by independent automated first-use reviewers, not yet by real colleagues. A two-role usability session with colleagues is the next milestone.
+
+### Publication and live checks
+
+- **Public address:** V3 was published to [https://ua-signal-hub.pplx.app/](https://ua-signal-hub.pplx.app/) on 27 December 2026, replacing V2 at the same address. Access is public by link, with no account or sign-in. The page carries `noindex,nofollow`.
+- **Published build:** the file built from a clean checkout of revision `124d544` (SHA-256 `06f47925c0aabb3bdc26633499cd9bd6f3393e2503f3a534ebd6f3ec8e83a5fb`, 1,272,631 bytes). The served page is 613 bytes longer because the host's network layer rewrites the maintainer email addresses inside the embedded third-party notices and adds its decoding script; nothing else differs.
+- **Live smoke test:** `npm run test:live -- https://ua-signal-hub.pplx.app/` ran in fresh, signed-out Chromium sessions and passed 22 of 22 checks, 11 at `1440×900` and 11 at `390×844`: load (HTTP 200, no sign-in redirect, `noindex`, title ending "UA Signal Hub V3", badge "V3 · Fictional data"), Brief, decision panel with two what-ifs and reset, local save, Explore, Decisions with the 22 January follow-up, reload persistence (browser private file storage available), direct links including an earlier address and an unknown route, Data & rules scenarios, and hygiene (no console or page errors, no failed requests, no request outside the page's origin, no horizontal overflow).
+- **Rollback:** V2 is preserved as tag `v2.0.0`. A clean build of that tag gives a file with SHA-256 `bfab2745e36ef2fde952fc21a4401484e9a1e5a0fda8bc7168ddbcb4ea06fb99` (950,965 bytes); publishing that file to the same address restores V2. V2 also remains available inside V3 at `#/v2/`.
+- **Private preview:** an earlier private preview of V3 ran on a host that refuses browser storage, so saved decisions there did not survive a reload. The public address does not have that limit.
+- **Public portfolio edition:** a sanitized package is staged locally and has not been published. It needs the owner's explicit clearance on ownership, licence and naming first.
 
 ## V2 UX revision
 

@@ -45,16 +45,16 @@ Decisions moves local drafts to open and computes a measured verdict only when a
 ## For technical reviewers
 
 ```mermaid
-flowchart LR
-  S["Validated sample file<br/>schema + token scan"] --> W["What-if inputs"]
-  W --> G["Synthetic channel inputs<br/>PPC, Paid Social, app stores iOS/Android,<br/>outcome report, estimates, observations, calendar"]
-  Q["D+7 quality cohort<br/>separate sidecar"] --> K["Source validation and<br/>matched KPI calculation"]
-  G --> K
-  G --> R["Evidence rules<br/>R01 to R10"]
-  K --> E["Deterministic decision engine<br/>at most one decision per scope"]
+flowchart TD
+  S["Sample file checked by the typed adapter"] --> W["What-if inputs"]
+  W --> G["Synthetic channel inputs: PPC, Paid Social, app stores, outcome report, estimates, calendar"]
+  G --> K["Source validation and matched KPI calculation"]
+  Q["D+7 quality cohort"] --> K
+  G --> R["Evidence rules R01 to R10"]
+  K --> E["Deterministic decision engine: at most one decision per scope"]
   R --> E
-  E --> U["Role-specific interface<br/>Brief, Explore, Decisions"]
-  U --> L["Local decision records and<br/>measured follow-up"]
+  E --> U["Role-specific interface: Brief, Explore, Decisions"]
+  U --> L["Local decision records and measured follow-up"]
   U -. "Try a what-if" .-> W
 ```
 

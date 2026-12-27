@@ -8,7 +8,7 @@ This report has two parts. The first covers the V2 UX revision on branch `v2-ux-
 
 ### Reproduce the checks
 
-Run on 27 December 2026 in a fresh clone of the branch at revision `a8a96ef`. Later commits change only this report and two source comments, and the build stays byte-identical. Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
+Run on 27 December 2026 in a fresh clone of the branch at revision `fdd91c0`. Later commits change this report only. Linux x64, Node 20.20.2, npm 10.8.2, TypeScript 5.6.3, Vite 7.3.8, Playwright 1.65.1 and Chromium 159.0.8154.6.
 
 | Command, in order | Observed result |
 | --- | --- |
